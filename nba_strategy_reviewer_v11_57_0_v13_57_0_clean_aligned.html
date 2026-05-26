@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NBA v13.57.0 多假设剧本竞争+胜出质量置信度复盘器 v11.57.0｜对齐v13.57.0 clean aligned</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",Arial,sans-serif;background:#f5f7fb;color:#1f2937;line-height:1.6}.wrap{max-width:1380px;margin:0 auto;padding:18px}.hero{background:linear-gradient(135deg,#111827,#374151);color:white;border-radius:18px;padding:22px;margin-bottom:18px}.hero h1{margin:0 0 8px;font-size:26px}.hero p{margin:0;opacity:.9}.card{background:white;border:1px solid #e5e7eb;border-radius:16px;padding:16px;margin-top:16px;box-shadow:0 6px 20px rgba(0,0,0,.05)}.row4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}.metric{background:#f9fafb;border:1px solid #e5e7eb;border-radius:14px;padding:12px}.metric .k{font-size:12px;color:#6b7280}.metric .v{font-size:20px;font-weight:900;margin-top:4px}.note{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:12px;padding:10px 12px;margin:12px 0}.decision{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:12px;margin:12px 0}.ok{color:#047857;font-weight:900}.bad{color:#dc2626;font-weight:900}.warn{color:#b45309;font-weight:900}.muted{color:#6b7280;font-size:13px}button{border:0;border-radius:12px;padding:10px 14px;font-weight:800;cursor:pointer}.primary{background:#2563eb;color:white}.secondary{background:#e5e7eb;color:#111827}.tableBox{overflow:auto;max-height:680px;border:1px solid #e5e7eb;border-radius:12px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #e5e7eb;padding:8px;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{background:#f9fafb;position:sticky;top:0}input{width:100%;padding:10px;border:1px solid #d1d5db;border-radius:10px}h2{font-size:18px;margin:0 0 10px}.tag{display:inline-block;border-radius:999px;padding:2px 8px;background:#eef2ff;color:#3730a3;font-size:12px;font-weight:800}@media(max-width:900px){.row4,.summary{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<section class="hero"><h1>NBA v13.57.0 多假设剧本竞争+胜出质量置信度复盘器 v11.57.0｜对齐v13.57.0 clean aligned</h1><p>用于复盘 v13.57.0 主工具导出的 JSON。核心口径：Pinnacle 是唯一概率源；体彩只作为交易执行层。重点复盘新增的 scriptCompetition 四候选剧本竞争模型、scriptConfidenceV2 剧本胜出质量评分、marketLeanLedger 证据账本与 trendMetrics 趋势指标；继续保留真实110分制、同线让分追踪、Bayesian收缩和交易层EV复盘。</p></section>
+
+<section class="card">
+<h2>一、导入复盘数据</h2>
+<div class="row4">
+  <div><label>选择多个JSON文件</label><input id="files" type="file" multiple accept="application/json,.json"></div>
+  <div><label>当前基础σ</label><input id="currentSigma" type="number" value="13.5" step="0.1"></div>
+  <div><label>当前μ修正值</label><input id="currentMuCorrection" type="number" value="0" step="0.1"></div>
+  <div><label>最小正式调参样本</label><input id="minSamples" type="number" value="100" step="1"></div>
+</div>
+<div style="margin-top:12px"><button class="primary" id="analyzeBtn">开始复盘分析</button> <button class="secondary" id="clearBtn">清空</button></div>
+<div class="note">少于50场只记录；50-99场只观察方向；100场以上才给出正式修改建议。v11.57.0 对齐 v13.57.0：新增复盘 scriptCompetition、scriptConfidenceV2、marketLeanLedger、trendMetrics。复盘目标不是只看“观望/45分”，而是检查：哪个候选剧本排第一、为什么没成立、证据账本是否闭环、置信度封顶是否合理。体彩赔率、体彩胜负盘、体彩更新时间、Pinnacle/体彩时间差均不得反向参与胜率、市场倾向、剧本分类或置信度复盘。</div>
+</section>
+
+<section class="card"><h2>二、总览结论</h2><div id="decision" class="decision">请先导入JSON。</div><div id="summary" class="summary"></div></section>
+<section class="card"><h2>三、参数建议：μ、σ、置信度、一致性矩阵</h2><div id="params" class="decision"></div></section>
+<section class="card"><h2>四、μ系统性偏差分析</h2><div class="tableBox"><table id="muTable"></table></div></section>
+<section class="card"><h2>五、σ校准分析</h2><div class="tableBox"><table id="sigmaTable"></table></div></section>
+<section class="card"><h2>六、剧本命中与置信度统计</h2><div id="confidenceDecision" class="decision"></div><div class="tableBox"><table id="scriptTable"></table></div></section>
+<section class="card"><h2>六-B、v13.57 四候选剧本竞争模型复盘</h2><div id="scriptCompetitionDecision" class="decision">导入样本后显示。核心看第一候选、第二候选、差值、硬冲突和最终剧本是否合理。</div><div class="tableBox"><table id="scriptCompetitionReviewTable"></table></div></section>
+<section class="card"><h2>六-C、v13.57 剧本胜出质量置信度复盘</h2><div id="scriptConfidenceV2Decision" class="decision">导入样本后显示。核心看原始证据分、最终置信度、封顶原因和冲突账本。</div><div class="tableBox"><table id="scriptConfidenceV2ReviewTable"></table></div></section>
+<section class="card"><h2>七、一致性矩阵与强制降级统计</h2><div id="consistencyDecision" class="decision"></div><div class="tableBox"><table id="consistencyTable"></table></div></section>
+<section class="card"><h2>八、自动下注硬门槛复盘</h2><div id="gateDecision" class="decision">导入样本后显示。目标：被拦截样本不应明显优于被允许样本，否则说明门槛过严或剧本判断仍需拆分。</div><div class="tableBox"><table id="gateTable"></table></div></section>
+<section class="card"><h2>九、v13.57.0 Pinnacle概率源 + 体彩交易层决策复盘</h2><div id="decisionEngineDecision" class="decision">导入样本后显示。核心看参考组合、自动候选、人工复核/观望样本的真实盈亏；剧本命中率只作为解释层，不把体彩赔率当作胜率依据。</div><div class="tableBox"><table id="decisionEngineReviewTable"></table></div></section>
+<section class="card"><h2>九-C、v13.57.0 协方差剧本组合参考分仓复盘</h2><div id="scriptPortfolioDecision" class="decision">导入样本后显示。核心看不同剧本组合在真实赛果下的 ROI、盈利率、仓位表现和相关性负载。负 EV、负 safetyMargin、无明显错价不应导致参考分仓消失，只能作为交易层风险提示。</div><div class="tableBox"><table id="scriptPortfolioTable"></table></div></section>
+<section class="card"><h2>九-D、v13.55 贝叶斯影子后验 / 动态λ / Ridge正则复盘</h2><div id="bayesianRiskDecision" class="decision">导入样本后显示。核心看贝叶斯影子后验是否比旧剧本更接近真实分差桶，以及动态λ和Ridge是否降低高相关组合风险。</div><div class="tableBox"><table id="bayesianRiskTable"></table></div></section>
+<section class="card"><h2>九-B、策略自我进化参数建议</h2><div id="strategyProfileDecision" class="decision">导入样本后显示。复盘器会根据不同玩法、EV区间、可靠度分层的真实ROI，导出可给主工具导入的策略参数JSON。</div><div style="margin:10px 0"><button class="primary" onclick="exportSuggestedStrategyProfile()">导出建议策略参数JSON</button></div><div class="tableBox"><table id="strategyProfileTable"></table></div></section>
+<section class="card"><h2>十、v12兼容专项复盘：动态胜分差质量 / 双边7桶 / Logit冲击 / 贝叶斯胜分差</h2><div id="v7Decision" class="decision"></div><div class="tableBox"><table id="v7Table"></table></div></section>
+
+<section class="card"><h2>十一、主客胜分差风险雷达复盘</h2><div id="bilateralDecision" class="decision">导入样本后显示。</div><div class="tableBox"><table id="bilateralTable"></table></div></section>
+<section class="card"><h2>十二、Pinnacle概率源时效硬风险复盘</h2><div id="freshnessDecision" class="decision">导入样本后显示。只允许 Pinnacle 概率源真正过旧作为硬风险；体彩停更、体彩 age、平台时间差只保留在样本明细中，不复盘为风控分组。</div><div class="tableBox"><table id="freshnessTable"></table></div></section>
+<section class="card"><h2>十三、体彩胜负盘交易层 EV / 提示复盘</h2><div id="lotteryMoneylineDecision" class="decision">导入样本后显示。体彩胜负盘只用于交易层 EV、回报和可下注赔率提示，不参与胜率、市场倾向、剧本分类或置信度复盘。</div><div class="tableBox"><table id="lotteryMoneylineTable"></table></div></section>
+<section class="card"><h2>十三、小样本影子模型评估（不直接用于下注）</h2><div id="smallSampleDecision" class="decision">导入样本后显示。少于50场只看，不调参；少于100场不替代规则模型。</div><div class="tableBox"><table id="smallModelTable"></table></div></section>
+<section class="card"><h2>十四、Bootstrap置信区间</h2><div id="bootstrapDecision" class="decision">导入样本后显示。</div><div class="tableBox"><table id="bootstrapTable"></table></div></section>
+<section class="card"><h2>十五、z误差与结构化交锋/近况复盘</h2><div id="zDecision" class="decision">导入样本后显示。</div><div class="tableBox"><table id="zTable"></table></div></section>
+<section class="card"><h2>十六、样本明细</h2><div class="tableBox"><table id="sampleTable"></table></div></section>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const pct=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'-';
+const num=x=>Number.isFinite(x)?x.toFixed(2):'-';
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+let samples=[];
+let currentSuggestedStrategyProfile=null;
+function mean(a){return a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN}
+function rmse(a){return a.length?Math.sqrt(mean(a.map(x=>x*x))):NaN}
+function normalNll(x,mu,sigma){ if(!Number.isFinite(x)||!Number.isFinite(mu)||!Number.isFinite(sigma)||sigma<=0)return NaN; const e=x-mu; return 0.5*Math.log(2*Math.PI*sigma*sigma)+e*e/(2*sigma*sigma); }
+function bucketMatch(pred,actual){ if(!pred||!actual)return false; if(pred==='强队大胜')return actual==='强队大胜'; if(pred==='强队小胜')return actual==='强队小胜'; if(pred==='弱队咬住'||pred==='爆冷/高风险')return actual==='爆冷/弱队胜'||actual==='强队小胜'; return false; }
+function readFile(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res({name:file.name,text:e.target.result});r.onerror=rej;r.readAsText(file);});}
+function dynamicSplit21(pinSpreadLine){ const abs=Math.abs(Number(pinSpreadLine)); if(!Number.isFinite(abs))return NaN; return clamp(0.75-(abs-10)*0.025,0.45,0.80); }
+function groupStats(name,arr){ const n=arr.length, hit=arr.filter(s=>s.hit).length; return {name,n,hit,acc:n?hit/n:NaN}; }
+function classIndex(bucket){ if(bucket==='强队大胜')return 0; if(bucket==='强队小胜')return 1; if(bucket==='爆冷/弱队胜')return 2; return -1; }
+function predIndex(bucket){ if(bucket==='强队大胜')return 0; if(bucket==='强队小胜')return 1; if(bucket==='弱队咬住'||bucket==='爆冷/高风险')return 2; return -1; }
+function marketLeanLabelFromCode(code){ if(code==='strong_big_win_lean')return '偏强队大胜'; if(code==='strong_small_win_lean')return '偏强队小胜'; if(code==='weak_cover_lean')return '偏弱队咬住'; if(code==='upset_risk_lean')return '偏爆冷/高风险'; return '无明显方向'; }
+function inferMarketLeanCode(score, reason, predBucket){ const s=Number(score); const text=String(reason||''); if(Number.isFinite(s)&&s>=0.60)return 'strong_big_win_lean'; if(Number.isFinite(s)&&s<=-0.60)return 'strong_small_win_lean'; if(text.includes('咬住')||String(predBucket||'').includes('咬住'))return 'weak_cover_lean'; if(text.includes('爆冷')||String(predBucket||'').includes('爆冷'))return 'upset_risk_lean'; return 'neutral'; }
+function marketLeanHit(code, actualBucket){ if(code==='strong_big_win_lean')return actualBucket==='强队大胜'; if(code==='strong_small_win_lean')return actualBucket==='强队小胜'; if(code==='weak_cover_lean')return actualBucket==='强队小胜'||actualBucket==='爆冷/弱队胜'; if(code==='upset_risk_lean')return actualBucket==='爆冷/弱队胜'; return false; }
+function marginRangeHit(range, strongMargin){ if(!range||!Number.isFinite(Number(strongMargin)))return false; const m=Number(strongMargin); if(range.side==='strong'){ const minOk=range.min==null||m>=Number(range.min); const maxOk=range.max==null||m<=Number(range.max); return minOk&&maxOk; } if(range.side==='weak_cover'||range.side==='upset_or_low_margin')return m<=10; return false; }
+function observeGroup(s){ const reasons=(Array.isArray(s.observeReasonList)?s.observeReasonList.join('；'):String(s.observeReason||''))+'；'+String(s.betAdviceReasons?.join?.('；')||'')+'；'+String(s.autoGateReasons?.join?.('；')||''); if(s.finalScriptCode!=='observe'&&s.predBucket!=='观望')return '非观望'; if(s.freshnessBlocked)return '观望-Pinnacle概率源过旧'; if(reasons.includes('EV')||reasons.includes('正EV')||String(s.betAdvice||'').includes('EV不足'))return '观望-EV/安全边际提示'; if(reasons.includes('低可信')||s.marginLowTrust)return '观望-胜分差低可信'; if(reasons.includes('双边')||s.upsetRiskLevel==='high')return '观望-双边爆冷风险'; if(reasons.includes('让分盘不支持')||reasons.includes('打穿'))return '观望-偏大胜但Pinnacle让分盘冲突'; if(s.marketLeanCode==='strong_small_win_lean')return '观望-偏小胜但Pinnacle弱队信号不足'; if(s.marketLeanCode==='weak_cover_lean')return '观望-偏咬住但Pinnacle胜率冲突'; if(s.marketLeanCode==='neutral')return '观望-无方向'; return '观望-有倾向但交易条件不足'; }
+function evaluateMarketLeanStats(){
+  const groups=['strong_big_win_lean','strong_small_win_lean','weak_cover_lean','upset_risk_lean','neutral'].map(code=>{const arr=samples.filter(s=>s.marketLeanCode===code); const hit=arr.filter(s=>s.marketLeanHit).length; return {name:marketLeanLabelFromCode(code),n:arr.length,hit,acc:arr.length?hit/arr.length:NaN};});
+  const obsNames=['观望-无方向','观望-偏大胜但Pinnacle让分盘冲突','观望-偏小胜但Pinnacle弱队信号不足','观望-偏咬住但Pinnacle胜率冲突','观望-双边爆冷风险','观望-Pinnacle概率源过旧','观望-EV/安全边际提示','观望-胜分差低可信','观望-有倾向但交易条件不足'];
+  const observeRows=obsNames.map(name=>{const arr=samples.filter(s=>s.observeGroup===name); const hit=arr.filter(s=>s.hit).length; const profit=arr.map(s=>s.decisionProfit).filter(Number.isFinite); return {name,n:arr.length,hit,acc:arr.length?hit/arr.length:NaN,avgProfit:profit.length?mean(profit):NaN};});
+  const summary=groups.map(r=>`${r.name}${r.n}场，命中率${pct(r.acc)}`).join('；')||'暂无市场倾向字段';
+  return {groups,observeRows,summary};
+}
+function featureVector(s){
+  const c=s.consistency||{};
+  return [s.rawMu, s.conf, Math.abs(s.pinSpreadLine), s.strongWinProb, s.strongCoverProb, s.weakCoverProb, s.smallWinP, s.bigWinP, Number(c.support)||0, Number(c.oppose)||0, c.hardDowngrade?1:0, c.visualConflict?1:0, s.strongWinSource&&s.strongWinSource.includes('胜负盘')?1:0, s.autoBetBlocked?1:0, s.bestActiveEv, s.lineConfidenceWeight, s.deepSpreadBlocked?1:0, s.brierScore, s.marginLowTrust?1:0, s.grayWeightedScore, s.dynamicMinEv, s.marginMarketSumImplied, s.bilateralRiskScore]// v11.57.0：影子模型不得把体彩时效/平台时间差/时间戳异常当作剧本预测特征.map(v=>Number.isFinite(Number(v))?Number(v):0);
+}
+function zscoreVectors(rows){
+  const X=rows.map(featureVector); if(!X.length)return {X:[],mu:[],sd:[]};
+  const d=X[0].length, mu=[], sd=[];
+  for(let j=0;j<d;j++){const col=X.map(x=>x[j]); const m=mean(col); const v=mean(col.map(x=>(x-m)*(x-m))); mu[j]=m; sd[j]=Math.sqrt(v)||1;}
+  return {X:X.map(x=>x.map((v,j)=>(v-mu[j])/sd[j])),mu,sd};
+}
+function nearestCentroidPredict(trainRows, testRow){
+  const all=trainRows.concat([testRow]); const z=zscoreVectors(all); const X=z.X; const test=X[X.length-1];
+  const labels=trainRows.map(s=>classIndex(s.actualBucket)); const centroids=[];
+  for(let k=0;k<3;k++){const idx=labels.map((y,i)=>y===k?i:-1).filter(i=>i>=0); if(!idx.length){centroids[k]=null;continue;} const d=test.length; centroids[k]=Array.from({length:d},(_,j)=>mean(idx.map(i=>X[i][j])));}
+  let best=-1,bestDist=Infinity; for(let k=0;k<3;k++){if(!centroids[k])continue; const dist=centroids[k].reduce((s,v,j)=>s+(test[j]-v)*(test[j]-v),0); if(dist<bestDist){bestDist=dist;best=k;}}
+  return best;
+}
+function gaussianNbPredict(trainRows, testRow){
+  const all=trainRows.concat([testRow]); const z=zscoreVectors(all); const X=z.X; const test=X[X.length-1]; const labels=trainRows.map(s=>classIndex(s.actualBucket));
+  const n=trainRows.length; let best=-1,bestScore=-Infinity;
+  for(let k=0;k<3;k++){const idx=labels.map((y,i)=>y===k?i:-1).filter(i=>i>=0); const prior=(idx.length+1)/(n+3); let score=Math.log(prior); for(let j=0;j<test.length;j++){const vals=idx.map(i=>X[i][j]); const m=vals.length?mean(vals):0; const v=(vals.length?mean(vals.map(x=>(x-m)*(x-m))):1)+0.5; const e=test[j]-m; score += -0.5*Math.log(2*Math.PI*v)-e*e/(2*v);} if(score>bestScore){bestScore=score;best=k;}}
+  return best;
+}
+function evaluateShadowModels(){
+  const rows=samples.filter(s=>classIndex(s.actualBucket)>=0); const n=rows.length;
+  const names=['强队大胜','强队小胜','弱队/爆冷'];
+  if(n<10)return {rows:[],advice:'有效样本少于10场，影子模型不运行，避免过拟合幻觉。',summary:'样本不足'};
+  let ruleHit=0, centroidHit=0, nbHit=0, centroidPred=[], nbPred=[];
+  for(let i=0;i<n;i++){
+    const train=rows.filter((_,j)=>j!==i), test=rows[i], y=classIndex(test.actualBucket);
+    if(predIndex(test.predBucket)===y || test.hit) ruleHit++;
+    const c=nearestCentroidPredict(train,test); const g=gaussianNbPredict(train,test);
+    centroidPred.push(c); nbPred.push(g); if(c===y)centroidHit++; if(g===y)nbHit++;
+  }
+  const ruleAcc=ruleHit/n, centroidAcc=centroidHit/n, nbAcc=nbHit/n;
+  let advice='影子模型只用于复盘，不替代规则模型。';
+  if(n<50)advice='样本少于50场：不接受任何机器学习调参建议，只记录对照结果。';
+  else if(n<100)advice='50-99场：只观察影子模型是否连续优于规则模型，不正式替代。';
+  else if(Math.max(centroidAcc,nbAcc) >= ruleAcc + 0.08)advice='影子模型LOOCV命中率明显高于规则模型，可考虑把对应特征转化成新规则，但不要直接黑箱替代。';
+  else advice='影子模型没有明显优于规则模型，继续保留当前锐盘规则主模型。';
+  return {advice,summary:`规则模型${pct(ruleAcc)}；近邻中心${pct(centroidAcc)}；朴素贝叶斯${pct(nbAcc)}。`, rows:[
+    {name:'当前规则模型',n,acc:ruleAcc,role:'主模型',judge:'实盘仍以它为准'},
+    {name:'近邻中心影子模型',n,acc:centroidAcc,role:'复盘对照',judge:n>=100&&centroidAcc>=ruleAcc+0.08?'可提炼成规则':'暂不采用'},
+    {name:'高斯朴素贝叶斯影子模型',n,acc:nbAcc,role:'复盘对照',judge:n>=100&&nbAcc>=ruleAcc+0.08?'可提炼成规则':'暂不采用'}
+  ]};
+}
+function bootstrapCi(values, fn, B=1000){
+  const n=values.length; if(!n)return {lo:NaN,mid:NaN,hi:NaN}; const arr=[];
+  for(let b=0;b<B;b++){const sample=[]; for(let i=0;i<n;i++)sample.push(values[Math.floor(Math.random()*n)]); arr.push(fn(sample));}
+  arr.sort((a,b)=>a-b); return {lo:arr[Math.floor(B*0.05)], mid:arr[Math.floor(B*0.50)], hi:arr[Math.floor(B*0.95)]};
+}
+function evaluateBootstrap(){
+  const hitVals=samples.map(s=>s.hit?1:0); const confHigh=samples.map(s=>Number(s.conf)>=65?s.hit?1:0:NaN).filter(Number.isFinite);
+  const hard=samples.filter(s=>s.consistency&&s.consistency.hardDowngrade).map(s=>s.hit?1:0);
+  const clean=samples.filter(s=>s.consistency&&!s.consistency.hardDowngrade).map(s=>s.hit?1:0);
+  const rows=[];
+  if(hitVals.length)rows.push({name:'全样本剧本命中率/解释层',n:hitVals.length,...bootstrapCi(hitVals,a=>mean(a))});
+  if(confHigh.length)rows.push({name:'置信度≥65命中率',n:confHigh.length,...bootstrapCi(confHigh,a=>mean(a))});
+  if(hard.length)rows.push({name:'强制降级组命中率',n:hard.length,...bootstrapCi(hard,a=>mean(a))});
+  if(clean.length)rows.push({name:'未降级组命中率',n:clean.length,...bootstrapCi(clean,a=>mean(a))});
+  const visual=samples.filter(s=>s.consistency&&s.consistency.visualConflict).map(s=>s.hit?1:0);
+  if(visual.length)rows.push({name:'一致性视觉冲突组命中率',n:visual.length,...bootstrapCi(visual,a=>mean(a))});
+  const deepBlock=samples.filter(s=>s.deepSpreadBlocked).map(s=>s.hit?1:0);
+  if(deepBlock.length)rows.push({name:'大盘口拦截组命中率',n:deepBlock.length,...bootstrapCi(deepBlock,a=>mean(a))});
+  const advice=hitVals.length<50?'样本少，区间会很宽，不要根据点估计调参。':'看区间而不是只看点估计；若两组区间大量重叠，就不要声称某规则有效。';
+  return {rows,advice};
+}
+function renderShadowModels(evalObj){
+  $('smallSampleDecision').innerHTML=`<b>小样本影子模型：</b>${evalObj.advice}<br>${evalObj.summary||''}`;
+  $('smallModelTable').innerHTML='<thead><tr><th>模型</th><th>样本数</th><th>LOOCV命中率</th><th>定位</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.role}</td><td>${r.judge}</td></tr>`).join('')+'</tbody>';
+}
+function renderBootstrap(evalObj){
+  $('bootstrapDecision').innerHTML=`<b>Bootstrap区间：</b>${evalObj.advice}`;
+  $('bootstrapTable').innerHTML='<thead><tr><th>指标</th><th>样本数</th><th>5%分位</th><th>中位数</th><th>95%分位</th><th>说明</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.lo)}</td><td>${pct(r.mid)}</td><td>${pct(r.hi)}</td><td>${r.n<30?'极不稳定':(r.n<100?'观察':'可参考')}</td></tr>`).join('')+'</tbody>';
+}
+
+async function loadFiles(){
+  const files=[...$('files').files]; const out=[];
+  for(const f of files){
+    try{const r=await readFile(f); const j=JSON.parse(r.text); const cal=j.calibration; if(cal&&cal.finalScore&&Number.isFinite(Number(cal.finalScore.strongMargin))&&cal.nbaModel){out.push({file:r.name,json:j,cal});}}catch(e){}
+  }
+  samples=out.map((s,i)=>{
+    const cal=s.cal, model=cal.nbaModel||{}, pred=cal.prediction||{}, fs=cal.finalScore||{}, market=cal.market||{};
+    const sigma=Number(model.sigma), base=Number(model.baseSigma||sigma), adj=(Number.isFinite(sigma)&&Number.isFinite(base)&&base>0)?sigma/base:Number(model.sigmaAdj||1)||1;
+    const actual=Number(fs.strongMargin);
+    const mu=Number(model.mu);
+    const muCorr=Number(model.muCorrection||0);
+    const muPin=Number(model.muPin ?? features.modelMuPin ?? model.rawMu);
+    const muModel=Number(model.muModel ?? features.modelMuModel ?? (Number.isFinite(muPin)?muPin+muCorr:NaN));
+    const modelBayesianShrinkAlpha=Number(model.muBayesianShrinkAlpha ?? features.modelBayesianShrinkAlpha ?? 0.70);
+    const modelDivergenceAfterShrink=Number(model.marketDivergenceAfterShrink ?? features.modelDivergenceAfterShrink ?? (Number.isFinite(mu)&&Number.isFinite(muPin)?Math.abs(mu-muPin):NaN));
+    const rawMu=Number.isFinite(Number(model.rawMu))?Number(model.rawMu):(Number.isFinite(mu)?mu-muCorr:NaN);
+    const err=actual-mu;
+    const rawErr=actual-rawMu;
+    const predBucket=pred.scriptBucket || '';
+    const actualBucket=fs.actualBucket || '';
+    const consistency=pred.consistency||null;
+    const pinSpreadLine=Number(market.pinSpreadLine);
+    const features=cal.featuresForReviewer||{};
+    const split21=Number(features.split21Ratio ?? market.split21Ratio ?? dynamicSplit21(pinSpreadLine));
+    const actual21Plus=actual>=21;
+    const actual21to25=actual>=21&&actual<=25;
+    const actual26Plus=actual>=26;
+    const deepSpread=Math.abs(pinSpreadLine)>10;
+    const source=market.strongWinProbSource||'';
+    const h2h=cal.h2h||{}; const zError=Number(model.zError);
+    const scoreTables = cal.scoreTables || s.json.scoreTables || s.json.meta || {};
+    const h2hTableRows = Array.isArray(scoreTables.h2hRows) ? scoreTables.h2hRows.length : 0;
+    const formTableRows = Array.isArray(scoreTables.formRows) ? scoreTables.formRows.length : 0;
+    const gate=pred.autoBetGate || cal.governance?.autoBetGate || {};
+    const dq=cal.dataQuality || {};
+    const gateReasons=Array.isArray(gate.reasons)?gate.reasons:(Array.isArray(dq.autoBetReasons)?dq.autoBetReasons:[]);
+    const cm=cal.calibrationMetrics||{};
+    const gray=pred.grayZone || {};
+    const bigOverSmallCondRatio=Number(features.bigOverSmallCondRatio ?? gray.condRatio);
+    const bigOverSmallRatio=Number(features.bigOverSmallRatio ?? gray.jointRatio);
+    const grayZoneReason=String(features.grayZoneReason ?? gray.reason ?? '');
+    const grayWeightedScore=Number(features.grayWeightedScore ?? gray.weightedScore);
+    const marketLeanCode=String(pred.marketLeanCode ?? features.marketLeanCode ?? inferMarketLeanCode(grayWeightedScore, features.grayZoneReason ?? gray.reason, pred.scriptBucket));
+    const marketLeanLabel=String(pred.marketLeanLabel ?? features.marketLeanLabel ?? marketLeanLabelFromCode(marketLeanCode));
+    const marketLeanReason=String(pred.marketLeanReason ?? features.marketLeanReason ?? features.grayZoneReason ?? gray.reason ?? '');
+    const marketLeanScore=Number(pred.marketLeanScore ?? features.marketLeanScore ?? grayWeightedScore);
+    const marketLeanConfidence=String(pred.marketLeanConfidence ?? features.marketLeanConfidence ?? (marketLeanCode==='neutral'?'低':'中'));
+    const marketLeanMarginText=String(pred.marketLeanMarginText ?? features.marketLeanMarginText ?? '');
+    const marketLeanMarginRange=pred.marketLeanMarginRange ?? features.marketLeanMarginRange ?? null;
+    const marketLeanMarginShort=String(pred.marketLeanMarginShort ?? features.marketLeanMarginShort ?? '');
+    const finalScriptCode=String(pred.finalScriptCode ?? features.finalScriptCode ?? pred.scriptTypeCode ?? features.scriptTypeCode ?? 'observe');
+    const finalScriptLabel=String(pred.finalScriptLabel ?? features.finalScriptLabel ?? pred.scriptBucket ?? pred.scriptType ?? '观望');
+    const finalScriptReason=String(pred.finalScriptReason ?? features.finalScriptReason ?? pred.observeReason ?? features.observeReason ?? '');
+    const scriptMarginText=String(pred.scriptMarginText ?? pred.marginText ?? features.scriptMarginText ?? features.marginText ?? '');
+    const scriptMarginRange=pred.scriptMarginRange ?? pred.marginRange ?? features.scriptMarginRange ?? features.marginRange ?? null;
+    const scriptMarginShort=String(pred.scriptMarginShort ?? features.scriptMarginShort ?? '');
+    const scriptMarginHit=marginRangeHit(scriptMarginRange, actual);
+    const observeReasonList=Array.isArray(pred.observeReasonList)?pred.observeReasonList:(Array.isArray(features.observeReasonList)?features.observeReasonList:(finalScriptReason?[finalScriptReason]:[]));
+    const observeReason=String(pred.observeReason ?? features.observeReason ?? observeReasonList.join('；') ?? '');
+    const betAdvice=String(pred.betAdvice ?? features.betAdvice ?? '');
+    const betAdviceReasons=Array.isArray(pred.betAdviceReasons)?pred.betAdviceReasons:(Array.isArray(features.betAdviceReasons)?features.betAdviceReasons:[]);
+    const marketLeanHitFlag=marketLeanHit(marketLeanCode, actualBucket);
+    const jointRatioScore=Number(features.jointRatioScore ?? gray.jointScore);
+    const condRatioScore=Number(features.condRatioScore ?? gray.condScore);
+    const dynamicMinEv=Number(gate.minEv ?? dq.dynamicMinEv ?? features.dynamicMinEv);
+    const marginLowTrust=!!(gate.marginLowTrust ?? dq.marginLowTrust ?? features.marginLowTrust ?? market.marginMarketLowTrust);
+    const marginLowTrustReasons=Array.isArray(gate.marginLowTrustReasons)?gate.marginLowTrustReasons:(Array.isArray(dq.marginLowTrustReasons)?dq.marginLowTrustReasons:(Array.isArray(market.marginLowTrustReasons)?market.marginLowTrustReasons:[]));
+    const maxAllowedCandidates=Number(gate.maxAllowedCandidates ?? dq.maxAllowedCandidates ?? features.maxAllowedCandidates);
+    const mappingMode=String(features.mappingMode ?? market.mappingMode ?? '');
+    const split21Mode=String(features.split21Mode ?? market.split21Mode ?? '');
+    const normalizationGap=Number(market.normalizationGap);
+    const marginMarketSumImplied=Number(features.marginMarketSumImplied ?? market.marginMarketSumImplied);
+    const marginMarketSumWarning=String(features.marginMarketSumWarning ?? market.marginMarketSumWarning ?? '');
+    const invalidTimeRows=Number(dq.invalidTimeRows ?? features.invalidTimeRows ?? 0);
+    const h2hQualityFlagCount=Number(features.h2hQualityFlagCount ?? dq.h2hQualityFlagCount ?? (Array.isArray(dq.scoreTableFlags)?dq.scoreTableFlags.length:0));
+    const h2hDuplicates=Number(features.h2hDuplicates ?? dq.h2hDuplicates ?? 0);
+    const h2hInvalid=Number(dq.h2hInvalid ?? 0);
+    const deepSpreadStructuralLine=Number(features.deepSpreadStructuralLine ?? dq.deepSpreadStructuralLine ?? 8);
+    const visualConflict=!!(consistency?.visualConflict ?? features.visualConflict);
+    const lineConfidenceWeight=Number(gate.lineConfidenceWeight ?? dq.lineConfidenceWeight ?? features.lineConfidenceWeight);
+    const deepSpreadBlocked=!!(gate.deepSpreadBlocked ?? dq.deepSpreadBlocked ?? features.deepSpreadBlocked);
+    const brierScore=Number(cm.brierScore ?? features.brierScore);
+    const muMarketShrinkFactor=Number(model.muMarketShrinkFactor ?? 1);
+    const latestStateMutualExclusive=!!(features.latestStateMutualExclusive ?? cal.governance?.latestStateMutualExclusive);
+    const outputHtmlEscaped=!!(features.outputHtmlEscaped ?? cal.governance?.outputHtmlEscaped);
+    const separatedPlatformEntryMode=!!(features.separatedPlatformEntryMode ?? cal.governance?.separatedPlatformEntryMode);
+    const currentInputsClearedBeforeLatestApply=!!(features.currentInputsClearedBeforeLatestApply ?? cal.governance?.currentInputsClearedBeforeLatestApply);
+    const mixedRowEntryDisabled=!!(features.mixedRowEntryDisabled ?? cal.governance?.mixedRowEntryDisabled);
+    const platformSplitModuleMode=!!(features.platformSplitModuleMode ?? cal.governance?.platformSplitModuleMode);
+    const platformModulesStacked=!!(features.platformModulesStacked ?? cal.governance?.platformModulesStacked);
+    const horizontalScrollGuard=!!(features.horizontalScrollGuard ?? cal.governance?.horizontalScrollGuard);
+    const directionalMarginInputMode=!!(features.directionalMarginInputMode ?? cal.governance?.directionalMarginInputMode);
+    const strongMarginDerivedFromTeamSide=!!(features.strongMarginDerivedFromTeamSide ?? cal.governance?.strongMarginDerivedFromTeamSide);
+    const pinnacleMarginBucketsMode=String(features.pinnacleMarginBucketsMode ?? cal.governance?.pinnacleMarginBucketsMode ?? '');
+    const lotteryMarginBucketsMode=String(features.lotteryMarginBucketsMode ?? cal.governance?.lotteryMarginBucketsMode ?? '');
+    const scriptTypeCode=String(pred.scriptTypeCode ?? features.scriptTypeCode ?? '');
+    const scriptEnumDispatchMode=!!(features.scriptEnumDispatchMode ?? cal.governance?.scriptEnumDispatchMode);
+    const scriptIncludesDispatchDisabled=!!(features.scriptIncludesDispatchDisabled ?? cal.governance?.scriptIncludesDispatchDisabled);
+    const structuredFormUnmatchedRowsExcluded=!!(features.structuredFormUnmatchedRowsExcluded ?? cal.governance?.structuredFormUnmatchedRowsExcluded);
+    const confidenceBreakdownVisible=!!(features.confidenceBreakdownVisible ?? cal.governance?.confidenceBreakdownVisible);
+    const integerSpreadPushRefundGuard=!!(features.integerSpreadPushRefundGuard ?? cal.governance?.integerSpreadPushRefundGuard);
+    const metaStorageVersioned=!!(features.metaStorageVersioned ?? cal.governance?.metaStorageVersioned);
+    const strictModelValidationMode=!!(features.strictModelValidationMode ?? cal.governance?.strictModelValidationMode);
+    const microTrendSmoothingMode=!!(features.microTrendSmoothingMode ?? cal.governance?.microTrendSmoothingMode);
+    const h2hBigAvgThreshold=Number(features.h2hBigAvgThreshold ?? cal.governance?.h2hBigAvgThreshold ?? 0);
+    const spreadTenPointBucketGuard=!!(features.spreadTenPointBucketGuard ?? cal.governance?.spreadTenPointBucketGuard ?? pred.grayZone?.spreadTenPointBucketClash);
+    const weakSignalLowWinRelaxed=!!(features.weakSignalLowWinRelaxed ?? cal.governance?.weakSignalLowWinRelaxed);
+    const keyNumberMarginWeighting=!!(features.keyNumberMarginWeighting ?? cal.governance?.keyNumberMarginWeighting);
+    const dynamicTotalSigmaMode=!!(features.dynamicTotalSigmaMode ?? cal.governance?.dynamicTotalSigmaMode);
+    const correlatedKellyExposureGuard=!!(features.correlatedKellyExposureGuard ?? cal.governance?.correlatedKellyExposureGuard);
+    const integerSpreadPushEvAdjusted=!!(features.integerSpreadPushEvAdjusted ?? cal.governance?.integerSpreadPushEvAdjusted);
+    const spreadPushProbability=Number(features.spreadPushProbability ?? cal.governance?.spreadPushProbability ?? 0);
+    const blowoutVarianceSigmaGuard=!!(features.blowoutVarianceSigmaGuard ?? cal.governance?.blowoutVarianceSigmaGuard);
+    const blowoutSigmaKappa=Number(features.blowoutSigmaKappa ?? cal.governance?.blowoutSigmaKappa ?? 0);
+    const blowoutSigmaTrigger=Number(features.blowoutSigmaTrigger ?? cal.governance?.blowoutSigmaTrigger ?? 0);
+    const sigmaAdjustedForBlowout=!!(features.sigmaAdjustedForBlowout ?? cal.governance?.sigmaAdjustedForBlowout ?? model.garbageTimeSigmaApplied);
+    const blowoutAdjustedSigma=Number(features.blowoutAdjustedSigma ?? cal.governance?.blowoutAdjustedSigma ?? model.sigma);
+    const shockTrendObserveGuard=!!(features.shockTrendObserveGuard ?? cal.governance?.shockTrendObserveGuard);
+    const scriptScoreMarginGuard=!!(features.scriptScoreMarginGuard ?? cal.governance?.scriptScoreMarginGuard);
+    const scriptScoreMargin=Number(features.scriptScoreMargin ?? cal.governance?.scriptScoreMargin ?? pred.scriptScoreCompetition?.margin);
+    const scriptScoreMarginThreshold=Number(features.scriptScoreMarginThreshold ?? cal.governance?.scriptScoreMarginThreshold ?? 15);
+    const marketShockObserved=!!(features.marketShockObserved ?? cal.governance?.marketShockObserved ?? pred.marketShock?.hasShock);
+    const strictModelFiniteGuard=!!(features.strictModelFiniteGuard ?? cal.governance?.strictModelFiniteGuard);
+    const smallWinProbParabolicScoring=!!(features.smallWinProbParabolicScoring ?? cal.governance?.smallWinProbParabolicScoring);
+    const dynamicFuzzyWinZoneGuard=!!(features.dynamicFuzzyWinZoneGuard ?? cal.governance?.dynamicFuzzyWinZoneGuard);
+    const fuzzyWinLower=Number(features.fuzzyWinLower);
+    const fuzzyWinUpper=Number(features.fuzzyWinUpper);
+    const marginShockRelativeGuard=!!(features.marginShockRelativeGuard ?? cal.governance?.marginShockRelativeGuard);
+    const marginShockDetected=!!(features.marginShockDetected ?? gate.marginShockDetected ?? pred.marketShock?.marginShockDetected);
+    const deepSmallRequiresWeakCoverGuard=!!(features.deepSmallRequiresWeakCoverGuard ?? cal.governance?.deepSmallRequiresWeakCoverGuard);
+    const deepSmallWeakCoverGateBlocked=!!(features.deepSmallWeakCoverGateBlocked ?? pred.deepSmallWeakCoverGateBlocked);
+    const directionalConflictHardBlock=!!(features.directionalConflictHardBlock ?? gate.directionalConflictHardBlock ?? cal.governance?.directionalConflictHardBlock);
+    const consistencyGateMode=String(features.consistencyGateMode ?? gate.consistencyGateMode ?? consistency?.gateMode ?? '');
+    const bilateralNormalWeightedMapping=!!(features.bilateralNormalWeightedMapping ?? cal.governance?.bilateralNormalWeightedMapping);
+    const bilateralMappingMode=String(features.bilateralMappingMode ?? cal.governance?.bilateralMappingMode ?? (pred.bilateralMargin?.bilateralMappingMode||''));
+    const blowoutLogSigmaGuard=!!(features.blowoutLogSigmaGuard ?? cal.governance?.blowoutLogSigmaGuard);
+    const confidenceCapRuleCount=Array.isArray(pred.confidenceCapRules)?pred.confidenceCapRules.length:0;
+    const formTeamMatchErrors=Number(dq.formTeamMatchErrors ?? features.formTeamMatchErrors ?? 0);
+    const bilateralMargin = pred.bilateralMargin || features.bilateralMargin || gate.bilateralMargin || {};
+    const lotteryMoneyline = pred.lotteryMoneyline || features.lotteryMoneyline || market.lotteryMoneyline || {};
+    const dataFreshness = cal.dataFreshness || features.dataFreshness || gate.dataFreshness || {};
+    const bilateralRows = dq.bilateralMarginRows || {};
+    const bilateralRiskScore = bilateralMargin.upsetRiskLevel === 'high' ? 2 : (bilateralMargin.upsetRiskLevel === 'medium' ? 1 : 0);
+    const bilateralMarginMode = String(bilateralMargin.pinnacleMarginMarketMode || features.bilateralMarginMode || market.marginMarketMode || '');
+    const bilateralModeCompatibilityGuard = !!(features.bilateralModeCompatibilityGuard ?? cal.governance?.bilateralModeCompatibilityGuard ?? bilateralMargin.isFullBilateralMarginMode ?? (bilateralMarginMode === 'full_bilateral' || bilateralMarginMode === 'full_bilateral_independent_devig'));
+    const weakBigUpsetSignal = !!bilateralMargin.weakBigUpsetSignal;
+    const platformTimeGapMinutes = Number(dataFreshness.platformTimeGapMinutes);
+    const freshnessStatus = String(dataFreshness.freshnessStatus || 'missing');
+    const freshnessBlocked = !!dataFreshness.autoBetFreshnessBlocked;
+    const lotteryMoneylineLevel = String(lotteryMoneyline.level || 'missing');
+    const lotteryMoneylineGap = Number(lotteryMoneyline.gapToPinnacleStrong);
+    const lotteryMoneylineAbsGap = Number(lotteryMoneyline.absGapToPinnacleStrong);
+    const lotteryMoneylineAdjustedGap = Number(lotteryMoneyline.adjustedAbsGapToPinnacleStrong);
+    const lotteryMoneylineGapUncertainty = Number(lotteryMoneyline.gapUncertainty);
+    const lotteryMoneylineInputMode = !!(features.lotteryMoneylineInputMode ?? cal.governance?.lotteryMoneylineInputMode);
+    const lotteryMoneylineUsedForEvAndRisk = !!(features.lotteryMoneylineUsedForEvAndRisk ?? cal.governance?.lotteryMoneylineUsedForEvAndRisk);
+    const h2hMinSupportRows = Number(features.h2hMinSupportRows ?? cal.governance?.h2hMinSupportRows ?? 0);
+    const powerDevigTwoWay = !!(features.powerDevigTwoWay ?? cal.governance?.powerDevigTwoWay);
+    const tailModelGuard = features.tailModelGuard || cal.governance?.tailModelGuard || {};
+    const tailModelGuarded = tailModelGuard && tailModelGuard.fatTailEnabled === false;
+    const middleDeepSpread = !!(features.middleDeepSpread ?? gate.midDeepSpread);
+    const lineCorrectionUnquantifiable = !!features.lineCorrectionUnquantifiable;
+    const lotteryMoneyRows = Number(dq.lotteryMoneyRows ?? gate.lotteryMoneyRows ?? 0);
+    const logitShockGuard = !!(features.logitShockGuard ?? cal.governance?.logitShockGuard);
+    const weakTeamTotalGuard = !!(features.weakTeamTotalGuard ?? cal.governance?.weakTeamTotalGuard);
+    const impliedWeakTeamTotal = Number(features.impliedWeakTeamTotal ?? model.impliedTeamTotals?.weak);
+    const impliedStrongTeamTotal = Number(features.impliedStrongTeamTotal ?? model.impliedTeamTotals?.strong);
+    const weakTeamTotalLow = !!(features.weakTeamTotalLow ?? (Number.isFinite(impliedWeakTeamTotal) && impliedWeakTeamTotal < 100));
+    const marginBayesianBlendGuard = !!(features.marginBayesianBlendGuard ?? cal.governance?.marginBayesianBlendGuard);
+    const densityGradientTailMappingGuard = !!(features.densityGradientTailMappingGuard ?? cal.governance?.densityGradientTailMappingGuard);
+    const marginDynamicBlendGuard = !!(features.marginDynamicBlendGuard ?? cal.governance?.marginDynamicBlendGuard);
+    const bilateralSevenBucketSliceFixed = !!(features.bilateralSevenBucketSliceFixed ?? cal.governance?.bilateralSevenBucketSliceFixed);
+    const scriptBlendAlphaSmall = Number(features.scriptBlendAlphaSmall);
+    const scriptBlendAlphaMid = Number(features.scriptBlendAlphaMid);
+    const scriptBlendAlphaHuge = Number(features.scriptBlendAlphaHuge);
+    const scriptBlendAlphaBaseSmall = Number(features.scriptBlendAlphaBaseSmall);
+    const scriptBlendAlphaBaseMid = Number(features.scriptBlendAlphaBaseMid);
+    const scriptBlendAlphaBaseHuge = Number(features.scriptBlendAlphaBaseHuge);
+    const scriptBlendAlphaText = String(features.scriptBlendAlphaText || cal.governance?.scriptBlendAlphaText || '');
+    const decisionEngine = cal.decisionEngine || {};
+    const decisionOutcome = cal.decisionOutcome || null;
+    const decisionCandidates = Array.isArray(decisionEngine.candidates) ? decisionEngine.candidates : [];
+    const topDecisionCandidate = decisionEngine.topCandidate || decisionCandidates[0] || {};
+    const decisionFinalAction = String(decisionEngine.finalAction || 'missing');
+    const decisionAutoCount = Number(decisionEngine.autoCount || 0);
+    const decisionReviewCount = Number(decisionEngine.reviewCount || 0);
+    const topDecisionFamily = String(topDecisionCandidate.family || 'missing');
+    const topDecisionAction = String(topDecisionCandidate.action || decisionFinalAction || 'missing');
+    const topDecisionEv = Number(topDecisionCandidate.ev);
+    const topDecisionReliability = Number(topDecisionCandidate.reliability);
+    const topDecisionSafetyMargin = Number(topDecisionCandidate.safetyMargin);
+    const decisionProfit = Number(decisionOutcome?.profit);
+    const decisionStake = Number(decisionOutcome ? (decisionOutcome.returnAmount - decisionOutcome.profit) : NaN);
+    const decisionHasBet = Number.isFinite(decisionStake) && decisionStake > 0;
+    const decisionWin = Number.isFinite(decisionProfit) ? decisionProfit > 0 : false;
+    const decisionLose = Number.isFinite(decisionProfit) ? decisionProfit < 0 : false;
+    const scriptPortfolio = decisionEngine.scriptPortfolio || {};
+    const scriptPortfolioType = String(scriptPortfolio.type || features.scriptPortfolioType || 'missing');
+    const scriptPortfolioName = String(scriptPortfolio.name || 'missing');
+    const scriptPortfolioPlannedPct = Number(scriptPortfolio.plannedPct ?? features.scriptPortfolioPlannedPct);
+    const scriptPortfolioIsCombo = !!scriptPortfolio.isCombo;
+    const scriptPortfolioLegCount = Array.isArray(scriptPortfolio.legs) ? scriptPortfolio.legs.length : 0;
+    const scriptPortfolioNotes = Array.isArray(scriptPortfolio.notes) ? scriptPortfolio.notes.join('；') : '';
+    const scriptPortfolioMode = String(scriptPortfolio.mode || features.scriptPortfolioMode || 'missing');
+    const scriptPortfolioHasValueAnchor = !!(scriptPortfolio.hasValueAnchor ?? features.scriptPortfolioHasValueAnchor);
+    const scriptPortfolioHasNearFairAnchor = !!(scriptPortfolio.hasNearFairAnchor ?? features.scriptPortfolioHasNearFairAnchor);
+    const covarianceOptimizerMode = String(scriptPortfolio.covarianceOptimizerMode || scriptPortfolio.optimizer?.mode || features.covarianceOptimizerMode || 'missing');
+    const portfolioPositiveCorrLoad = Number(scriptPortfolio.portfolioPositiveCorrLoad ?? scriptPortfolio.optimizer?.positiveCorrLoad ?? features.portfolioPositiveCorrLoad);
+    const portfolioNetCorrLoad = Number(scriptPortfolio.portfolioNetCorrLoad ?? scriptPortfolio.optimizer?.netLoad ?? features.portfolioNetCorrLoad);
+    const portfolioUtilityScore = Number(scriptPortfolio.portfolioUtilityScore ?? scriptPortfolio.optimizer?.utilityScore ?? features.portfolioUtilityScore);
+    const portfolioEffectiveMaxPct = Number(scriptPortfolio.portfolioEffectiveMaxPct ?? scriptPortfolio.optimizer?.effectiveMaxPct ?? features.portfolioEffectiveMaxPct);
+    const portfolioLongOnlyGuard = !!(scriptPortfolio.portfolioLongOnlyGuard ?? scriptPortfolio.optimizer?.longOnly ?? features.portfolioLongOnlyGuard);
+    const portfolioCoordinateDescent = !!(scriptPortfolio.portfolioCoordinateDescent ?? scriptPortfolio.optimizer?.coordinateDescent ?? features.portfolioCoordinateDescentGuard);
+    const portfolioCoordinateDescentConverged = !!(scriptPortfolio.portfolioCoordinateDescentConverged ?? scriptPortfolio.optimizer?.coordinateDescentConverged ?? features.portfolioCoordinateDescentConverged);
+    const portfolioCoordinateDescentIterations = Number(scriptPortfolio.portfolioCoordinateDescentIterations ?? scriptPortfolio.optimizer?.coordinateDescentIterations ?? features.portfolioCoordinateDescentIterations);
+    const covarianceExactEventCovarianceGuard = !!(features.covarianceExactEventCovarianceGuard ?? scriptPortfolio.optimizer?.exactEventCovarianceGuard);
+    const portfolioKellyScaled = !!(scriptPortfolio.portfolioKellyScaled ?? (scriptPortfolio.optimizer ? Number.isFinite(Number(scriptPortfolio.optimizer?.kellyScale)) : features.portfolioKellyScaled));
+    const portfolioPoisonRejected = Number(scriptPortfolio.portfolioPoisonRejected ?? scriptPortfolio.optimizer?.poisonRejected ?? features.portfolioPoisonRejected ?? 0);
+    const covarianceRiskAversionLambda = Number(scriptPortfolio.covarianceRiskAversionLambda ?? scriptPortfolio.optimizer?.riskAversionLambda ?? features.covarianceRiskAversionLambda);
+    const dynamicSpreadMarginOverlapCovariance = !!(scriptPortfolio.dynamicSpreadMarginOverlapCovariance ?? scriptPortfolio.optimizer?.dynamicSpreadMarginOverlap ?? features.dynamicSpreadMarginOverlapCovarianceGuard);
+    const marginAlphaZeroFallbackGuard = !!features.marginAlphaZeroFallbackGuard;
+    const softKellyScalingGuard = !!(scriptPortfolio.optimizer?.softKellyScaling ?? features.softKellyScalingGuard);
+    const tcOverroundVariancePenaltyGuard = !!(scriptPortfolio.optimizer?.tcOverroundVariancePenalty ?? features.tcOverroundVariancePenaltyGuard);
+    const portfolioHardCapApplied = !!(scriptPortfolio.portfolioHardCapApplied ?? scriptPortfolio.optimizer?.hardCapApplied ?? features.portfolioHardCapApplied);
+    const portfolioPushVarianceStripped = !!(scriptPortfolio.portfolioPushVarianceStripped ?? scriptPortfolio.optimizer?.pushVarianceStripped ?? features.portfolioPushVarianceStripped);
+    const portfolioLowTrustKicked = Number(scriptPortfolio.portfolioLowTrustKicked ?? scriptPortfolio.optimizer?.lowTrustKicked ?? features.portfolioLowTrustKicked ?? 0);
+    const portfolioSingularFallback = !!(scriptPortfolio.portfolioSingularFallback ?? scriptPortfolio.optimizer?.singularFallback ?? features.portfolioSingularFallback);
+    const portfolioCovarianceDeterminant = Number(scriptPortfolio.portfolioCovarianceDeterminant ?? scriptPortfolio.optimizer?.determinant ?? features.portfolioCovarianceDeterminant);
+    const portfolioDynamicExactPairs = Number(scriptPortfolio.portfolioDynamicExactPairs ?? scriptPortfolio.optimizer?.dynamicExactPairs ?? features.portfolioDynamicExactPairs ?? 0);
+    const baseRiskAversionLambda = Number(scriptPortfolio.baseRiskAversionLambda ?? scriptPortfolio.optimizer?.baseRiskAversionLambda ?? features.baseRiskAversionLambda);
+    const dynamicLambdaMultiplier = Number(scriptPortfolio.dynamicLambdaMultiplier ?? scriptPortfolio.optimizer?.dynamicLambdaMultiplier ?? features.dynamicLambdaMultiplier ?? 1);
+    const dynamicLambdaGuard = !!(scriptPortfolio.dynamicLambdaGuard ?? scriptPortfolio.optimizer?.dynamicLambda ?? features.dynamicLambdaGuard);
+    const ridgeGamma = Number(scriptPortfolio.ridgeGamma ?? scriptPortfolio.optimizer?.ridgeGamma ?? features.ridgeGamma ?? 0);
+    const ridgeTraceAvg = Number(scriptPortfolio.ridgeTraceAvg ?? scriptPortfolio.optimizer?.ridgeTraceAvg ?? features.ridgeTraceAvg ?? 0);
+    const ridgeTraceAlpha = Number(scriptPortfolio.ridgeTraceAlpha ?? scriptPortfolio.optimizer?.ridgeTraceAlpha ?? features.ridgeTraceAlpha ?? features.covarianceRidgeTraceAlpha);
+    const ridgeConditionEstimate = Number(scriptPortfolio.ridgeConditionEstimate ?? scriptPortfolio.optimizer?.ridgeConditionEstimate ?? features.ridgeConditionEstimate);
+    const ridgeConditionDangerRatio = Number(scriptPortfolio.ridgeConditionDangerRatio ?? scriptPortfolio.optimizer?.ridgeConditionDangerRatio ?? features.ridgeConditionDangerRatio ?? 10000);
+    const ridgeConditionAmplifier = Number(scriptPortfolio.ridgeConditionAmplifier ?? scriptPortfolio.optimizer?.ridgeConditionAmplifier ?? features.ridgeConditionAmplifier ?? 1);
+    const adaptiveRidgeTraceConditionGuard = !!(scriptPortfolio.adaptiveRidgeTraceConditionGuard ?? scriptPortfolio.optimizer?.adaptiveRidgeTraceConditionGuard ?? features.adaptiveRidgeTraceConditionGuard);
+    const pushDominatedLegKickoutGuard = !!(scriptPortfolio.pushDominatedLegKickoutGuard ?? scriptPortfolio.optimizer?.pushDominatedLegKickoutGuard ?? features.pushDominatedLegKickoutGuard);
+    const timeDecayMainDecisionDisabled = !!(scriptPortfolio.timeDecayMainDecisionDisabled ?? scriptPortfolio.optimizer?.timeDecayMainDecisionDisabled ?? features.timeDecayMainDecisionDisabled);
+    const timeDecayShadowLiquidityGate = !!(scriptPortfolio.timeDecayShadowLiquidityGate ?? scriptPortfolio.optimizer?.timeDecayShadowLiquidityGate ?? features.timeDecayShadowLiquidityGate);
+    const timeDecayShadowWeight = Number(features.timeDecayShadowWeight ?? scriptPortfolio.timeDecayShadowWeight ?? 1);
+    const tcLiquidityKellyPenaltyGuard = !!(scriptPortfolio.tcLiquidityKellyPenaltyGuard ?? scriptPortfolio.optimizer?.tcLiquidityKellyPenalty ?? features.tcLiquidityKellyPenaltyGuard);
+    const tcLiquidityKellyAvgMultiplier = Number(scriptPortfolio.tcLiquidityKellyAvgMultiplier ?? scriptPortfolio.optimizer?.tcLiquidityKellyAvgMultiplier ?? features.tcLiquidityKellyAvgMultiplier ?? 1);
+    const tcLiquidityKellyMinMultiplier = Number(scriptPortfolio.tcLiquidityKellyMinMultiplier ?? scriptPortfolio.optimizer?.tcLiquidityKellyMinMultiplier ?? features.tcLiquidityKellyMinMultiplier ?? 1);
+    const softKellyFractionDiagnostic = Number(scriptPortfolio.softKellyFractionDiagnostic ?? scriptPortfolio.optimizer?.softKellyFractionDiagnostic ?? features.softKellyFractionDiagnostic);
+    const kellyBudgetCapPct = Number(scriptPortfolio.kellyBudgetCapPct ?? scriptPortfolio.optimizer?.kellyBudgetCapPct ?? features.kellyBudgetHardCapPct);
+    const softKellyBudgetShrinkDisabled = !!(scriptPortfolio.softKellyBudgetShrinkDisabled ?? scriptPortfolio.optimizer?.softKellyBudgetShrinkDisabled ?? features.softKellyBudgetShrinkDisabled);
+    const coordinateDescentInnerProjectionDisabled = !!(scriptPortfolio.coordinateDescentInnerProjectionDisabled ?? scriptPortfolio.optimizer?.coordinateDescentInnerProjectionDisabled ?? features.coordinateDescentInnerProjectionDisabled);
+    const coordinateDescentFinalProjectionApplied = !!(scriptPortfolio.coordinateDescentFinalProjectionApplied ?? scriptPortfolio.optimizer?.coordinateDescentFinalProjectionApplied ?? features.coordinateDescentFinalProjectionApplied);
+    const integerSpreadCovarianceContinuousApproximation = !!(scriptPortfolio.integerSpreadCovarianceContinuousApproximation ?? scriptPortfolio.optimizer?.integerSpreadCovarianceContinuousApproximation ?? features.integerSpreadCovarianceContinuousApproximation);
+    const hyperparameterSensitivityGuard = !!(scriptPortfolio.hyperparameterSensitivityGuard ?? scriptPortfolio.optimizer?.hyperparameterSensitivityGuard ?? features.hyperparameterSensitivityGuard);
+    const hyperparameterMinBacktestSamples = Number(scriptPortfolio.hyperparameterMinBacktestSamples ?? scriptPortfolio.optimizer?.hyperparameterMinBacktestSamples ?? features.hyperparameterMinBacktestSamples ?? 300);
+    const shinDevigMainDecisionDisabled = !!(features.shinDevigMainDecisionDisabled ?? cal.governance?.shinDevigMainDecisionDisabled);
+    const shinDevigFallbackMethod = String(features.shinDevigFallbackMethod ?? cal.governance?.shinDevigFallbackMethod ?? 'missing');
+    const continuityFirstWinLeftBoundary = Number(features.continuityFirstWinLeftBoundary ?? cal.governance?.continuityFirstWinLeftBoundary);
+    const adaptiveRidgeRegularizationGuard = !!(scriptPortfolio.adaptiveRidgeRegularizationGuard ?? scriptPortfolio.optimizer?.adaptiveRidgeRegularization ?? features.adaptiveRidgeRegularizationGuard);
+    const ridgeRegularizationGuard = !!(scriptPortfolio.ridgeRegularizationGuard ?? scriptPortfolio.optimizer?.ridgeRegularization ?? features.ridgeRegularizationGuard);
+
+    // v11.55：P0运行时防护。以下字段会在样本对象中简写返回，必须先从 features/governance/portfolio 显式取值，避免导入JSON时 ReferenceError。
+    const ratioSoftSaturationScoring = !!(features.ratioSoftSaturationScoring ?? cal.governance?.ratioSoftSaturationScoring);
+    const smoothTenPointBoundaryWeight = !!(features.smoothTenPointBoundaryWeight ?? cal.governance?.smoothTenPointBoundaryWeight);
+    const smallWinProbSmoothScoring = !!(features.smallWinProbSmoothScoring ?? cal.governance?.smallWinProbSmoothScoring);
+    const marketVsNormalEvidenceGuard = !!(features.marketVsNormalEvidenceGuard ?? cal.governance?.marketVsNormalEvidenceGuard);
+    const keyNumberMappingOnlyGuard = !!(features.keyNumberMappingOnlyGuard ?? cal.governance?.keyNumberMappingOnlyGuard);
+    const marginPowerDevigUnified = !!(features.marginPowerDevigUnified ?? cal.governance?.marginPowerDevigUnified);
+    const bucketBoundaryWeight = Number(features.bucketBoundaryWeight ?? cal.governance?.bucketBoundaryWeight);
+    const marketBigExcess = Number(features.marketBigExcess ?? cal.governance?.marketBigExcess);
+    const marketSmallExcess = Number(features.marketSmallExcess ?? cal.governance?.marketSmallExcess);
+    const marketModelEvidenceDirection = String(features.marketModelEvidenceDirection ?? cal.governance?.marketModelEvidenceDirection ?? '');
+    const scriptBucketSource = String(features.scriptBucketSource ?? cal.governance?.scriptBucketSource ?? '');
+    const totalLineMarginSigmaFactor = Number(features.totalLineMarginSigmaFactor ?? features.totalSigmaFactor ?? cal.governance?.totalLineMarginSigmaFactor);
+    const coordinateDescentExactLineSearch = !!(features.coordinateDescentExactLineSearch ?? scriptPortfolio.coordinateDescentExactLineSearch ?? scriptPortfolio.optimizer?.coordinateDescentExactLineSearch);
+    const correlationLoadRiskAverseDisplay = !!(features.correlationLoadRiskAverseDisplay ?? scriptPortfolio.correlationLoadRiskAverseDisplay ?? scriptPortfolio.optimizer?.correlationLoadRiskAverseDisplay);
+    const bayesianShadow = decisionEngine.bayesianShadow || pred.bayesianShadow || features.bayesianShadow || {};
+    const bayesianPosteriorBucket = String(bayesianShadow.posteriorBucket || features.bayesianPosteriorBucket || 'missing');
+    const bayesianConflictWithScript = !!(bayesianShadow.conflictWithScript ?? features.bayesianConflictWithScript);
+    const bayesianReliability = Number(bayesianShadow.reliability ?? features.bayesianReliability);
+    const bayesianH2hSampleSize = Number(bayesianShadow.h2hSampleSize ?? features.bayesianH2hSampleSize);
+    const bayesianPriorWeight = Number(bayesianShadow.priorWeight ?? features.bayesianPriorWeight);
+    const bayesianSampleCredibility = Number(bayesianShadow.sampleCredibility ?? features.bayesianSampleCredibility);
+    const bayesianUncalibratedEvidenceMode = String(bayesianShadow.uncalibratedEvidenceMode || features.bayesianUncalibratedEvidenceMode || 'missing');
+    const bayesianPosteriorStrongSmall = Number(bayesianShadow.posterior?.strongSmall ?? features.bayesianPosteriorStrongSmall);
+    const bayesianPosteriorStrongBig = Number(bayesianShadow.posterior?.strongBig ?? features.bayesianPosteriorStrongBig);
+    const bayesianPosteriorUpset = Number(bayesianShadow.posterior?.upsetOrWeakWin ?? features.bayesianPosteriorUpset);
+    const bayesianHit = (bayesianPosteriorBucket === '强队大胜' && actualBucket === '强队大胜') || (bayesianPosteriorBucket === '强队小胜' && actualBucket === '强队小胜') || (bayesianPosteriorBucket === '爆冷/弱队胜' && actualBucket === '爆冷/弱队胜');
+    const observeGroupLabel = observeGroup({finalScriptCode,predBucket,observeReason,observeReasonList,betAdviceReasons,autoGateReasons:gateReasons,betAdvice,marketLeanCode,marginLowTrust,freshnessBlocked,upsetRiskLevel:String(bilateralMargin.upsetRiskLevel||'missing')});
+    const confidenceScoreMax=Number(features.confidenceScoreMax ?? cal.governance?.confidenceScoreMax ?? 110);
+    const confidenceRawComponentScore=Number(features.confidenceRawComponentScore);
+    const confidenceComponentScoreMax=Number(features.confidenceComponentScoreMax ?? cal.governance?.confidenceComponentScoreMax ?? 110);
+    const confidenceComponentWeights=features.confidenceComponentWeights || cal.governance?.confidenceWeights || {win:41,spread:41,model:8,margin:16,h2h:4};
+    const confidenceComponentDetails=pred.confidenceComponentDetails || features.confidenceComponentDetails || {};
+    const sameLineTrackingMode=!!(pred.sameLineTrackingMode ?? features.sameLineTrackingMode ?? cal.governance?.sameLineTrackingMode);
+    const spreadTrendMode=String(pred.spreadTrendMode ?? features.spreadTrendMode ?? 'missing');
+    const spreadSameLineRows=Number(pred.spreadSameLineRows ?? features.spreadSameLineRows);
+    const spreadTrendRowsUsed=Number(pred.spreadTrendRowsUsed ?? features.spreadTrendRowsUsed);
+    const spreadExecutionLine=Number(pred.spreadExecutionLine ?? features.spreadExecutionLine);
+    const scriptCompetition = pred.scriptCompetition || features.scriptCompetition || {};
+    const scriptCompetitionTopCode = String(scriptCompetition.topCode || 'missing');
+    const scriptCompetitionTopScore = Number(scriptCompetition.topScore);
+    const scriptCompetitionSecondCode = String(scriptCompetition.secondCode || 'missing');
+    const scriptCompetitionSecondScore = Number(scriptCompetition.secondScore);
+    const scriptCompetitionScoreGap = Number(scriptCompetition.scoreGap);
+    const scriptCompetitionFormed = !!scriptCompetition.formed;
+    const scriptCompetitionHardConflicts = Array.isArray(scriptCompetition.hardConflicts) ? scriptCompetition.hardConflicts : [];
+    const scriptCompetitionRanking = Array.isArray(scriptCompetition.ranking) ? scriptCompetition.ranking : [];
+    const scriptCompetitionCandidates = scriptCompetition.candidates || {};
+    const marketLeanLedger = pred.marketLeanLedger || features.marketLeanLedger || scriptCompetition.marketLeanLedger || {};
+    const trendMetrics = pred.trendMetrics || features.trendMetrics || scriptCompetition.trendMetrics || {};
+    const scriptConfidenceV2 = pred.scriptConfidenceV2 || features.scriptConfidenceV2 || {};
+    const confidenceRawEvidenceScoreV2 = Number(scriptConfidenceV2.rawEvidenceScore ?? pred.confidenceRawEvidenceScore ?? features.confidenceRawEvidenceScore);
+    const confidenceFinalScoreV2 = Number(scriptConfidenceV2.finalConfidenceScore ?? pred.confidenceFinalScore ?? features.confidenceFinalScore);
+    const scriptClarityV2 = Number(scriptConfidenceV2.scriptClarity);
+    const marketAgreementV2 = Number(scriptConfidenceV2.marketAgreement);
+    const dataQualityV2 = Number(scriptConfidenceV2.dataQuality);
+    const trendStabilityV2 = Number(scriptConfidenceV2.trendStability);
+    const modelValidationV2 = Number(scriptConfidenceV2.modelValidation);
+    const h2hSupportV2 = Number(scriptConfidenceV2.h2hSupport);
+    const riskPenaltyV2 = Number(scriptConfidenceV2.riskPenalty);
+    const confidenceCapRulesV2 = Array.isArray(scriptConfidenceV2.capRules) ? scriptConfidenceV2.capRules : [];
+    const confidenceConflictLedgerV2 = Array.isArray(scriptConfidenceV2.conflictLedger) ? scriptConfidenceV2.conflictLedger : [];
+    return {i:i+1,scriptCompetition,scriptCompetitionTopCode,scriptCompetitionTopScore,scriptCompetitionSecondCode,scriptCompetitionSecondScore,scriptCompetitionScoreGap,scriptCompetitionFormed,scriptCompetitionHardConflicts,scriptCompetitionRanking,scriptCompetitionCandidates,marketLeanLedger,trendMetrics,scriptConfidenceV2,confidenceRawEvidenceScoreV2,confidenceFinalScoreV2,scriptClarityV2,marketAgreementV2,dataQualityV2,trendStabilityV2,modelValidationV2,h2hSupportV2,riskPenaltyV2,confidenceCapRulesV2,confidenceConflictLedgerV2,file:s.file,home:cal.teams?.home||'',away:cal.teams?.away||'',strong:cal.teams?.strongLabel||'',actual,actualBucket,rawMu,mu,muPin,muModel,muCorr,modelBayesianShrinkAlpha,modelDivergenceAfterShrink,err,rawErr,abs:Math.abs(err),sigma,base,adj,zError,confidenceScoreMax,confidenceRawComponentScore,confidenceComponentScoreMax,confidenceComponentWeights,confidenceComponentDetails,sameLineTrackingMode,spreadTrendMode,spreadSameLineRows,spreadTrendRowsUsed,spreadExecutionLine,h2hN:Number(h2h.h2hN ?? h2h.n ?? 0),formN:Number(h2h.formN||0),contextN:Number(h2h.n||0),h2hAvg:Number(h2h.avg),h2hAvgTotal:Number(h2h.avgTotal),h2hBig:Number(h2h.big),h2hSmall:Number(h2h.small),h2hUpset:Number(h2h.upset),predBucket,script:pred.scriptType||'',marketLeanCode,marketLeanLabel,marketLeanReason,marketLeanScore,marketLeanConfidence,marketLeanMarginText,marketLeanMarginRange,marketLeanMarginShort,marketLeanHit:marketLeanHitFlag,finalScriptCode,finalScriptLabel,finalScriptReason,scriptMarginText,scriptMarginRange,scriptMarginShort,scriptMarginHit,observeReason,observeReasonList,observeGroup:observeGroupLabel,betAdvice,betAdviceReasons,conf:Number(pred.confidenceScore),confLevel:pred.confidenceLevel||'',conflict:!!pred.confidenceConflict,consistency,visualConflict,hit:bucketMatch(predBucket,actualBucket),pinSpreadLine,split21,actual21Plus,actual21to25,actual26Plus,deepSpread,deepSpreadBlocked,strongWinSource:source, marginMarketMode:market.marginMarketModeLabel || market.marginMarketMode || '', normalizationWarning:market.normalizationWarning||'', isAmbiguous:!!market.isAmbiguous, strongWinProb:Number(features.strongWinProb ?? market.strongWinProb), strongCoverProb:Number(features.strongCoverProb), weakCoverProb:Number(features.weakCoverProb), smallWinP:Number(features.smallWinP), bigWinP:Number(features.bigWinP), autoBetBlocked:!!(gate.blocked ?? dq.autoBetBlocked), autoGateReasons:gateReasons, bestActiveEv:Number(gate.bestEv ?? dq.bestActiveEv), activeCount:Number(gate.activeCount ?? dq.activeCount), activePct:Number(gate.activePct ?? dq.activePct), spreadRows:Number(gate.spreadRows ?? dq.spreadRows), marginRows:Number(gate.marginRows ?? dq.marginRows), moneyRows:Number(gate.moneyRows ?? dq.moneyRows), totalRows:Number(gate.totalRows ?? dq.totalRows), lineConfidenceWeight, brierScore, muMarketShrinkFactor, h2hTableRows, formTableRows, structuredScoreRows:h2hTableRows+formTableRows, bigOverSmallRatio, bigOverSmallCondRatio, grayWeightedScore, jointRatioScore, condRatioScore, grayZoneReason, dynamicMinEv, marginLowTrust, marginLowTrustReasons, maxAllowedCandidates, mappingMode, split21Mode, normalizationGap, marginMarketSumImplied, marginMarketSumWarning, invalidTimeRows, h2hQualityFlagCount, h2hDuplicates, h2hInvalid, deepSpreadStructuralLine, bilateralMargin, bilateralRiskScore, bilateralEnabled:!!bilateralMargin.enabled, bilateralPinnacleFull:!!(bilateralRows.pinnacleFull ?? bilateralMargin.complete?.pinnacleFull), bilateralLotteryFull:!!(bilateralRows.lotteryFull ?? bilateralMargin.complete?.lotteryFull), weakMarginAvailable:!!(bilateralRows.weakMarginAvailable ?? bilateralMargin.weakMarginAvailable), upsetRiskLevel:String(bilateralMargin.upsetRiskLevel||'missing'), weakSmallUpsetSignal:!!bilateralMargin.weakSmallUpsetSignal, weakBigUpsetSignal, bilateralMarginMode, bilateralModeCompatibilityGuard, bothSideSmallMarginCluster:!!bilateralMargin.bothSideSmallMarginCluster, closeGameSignal:!!bilateralMargin.closeGameSignal, bilateralConfidenceAdjustment:Number(bilateralMargin.confidenceAdjustment), bilateralAutoBetDowngrade:!!bilateralMargin.autoBetDowngrade, bilateralAutoBetBlockMargin:!!bilateralMargin.autoBetBlockMargin, dataFreshness, freshnessStatus, platformTimeGapMinutes, latestMinutesToKickoff:Number(dataFreshness.latestMinutesToKickoff), pinnacleMinutesToKickoff:Number(dataFreshness.pinnacleMinutesToKickoff), lotteryMinutesToKickoff:Number(dataFreshness.lotteryMinutesToKickoff), pinnacleUpdatedAt:String(dataFreshness.pinnacleUpdatedAt||''), lotteryUpdatedAt:String(dataFreshness.lotteryUpdatedAt||''), pinnacleAgeMinutes:Number(dataFreshness.pinnacleAgeMinutes), lotteryAgeMinutes:Number(dataFreshness.lotteryAgeMinutes), freshnessBlocked, lotteryMoneyline, lotteryMoneylineLevel, lotteryMoneylineGap, lotteryMoneylineAbsGap, lotteryMoneylineAdjustedGap, lotteryMoneylineGapUncertainty, lotteryMoneylineInputMode, lotteryMoneylineUsedForEvAndRisk, lotteryMoneyRows, h2hMinSupportRows, powerDevigTwoWay, tailModelGuard, tailModelGuarded, middleDeepSpread, lineCorrectionUnquantifiable, latestStateMutualExclusive, outputHtmlEscaped, separatedPlatformEntryMode, currentInputsClearedBeforeLatestApply, mixedRowEntryDisabled, platformSplitModuleMode, platformModulesStacked, horizontalScrollGuard, directionalMarginInputMode, strongMarginDerivedFromTeamSide, pinnacleMarginBucketsMode, lotteryMarginBucketsMode, scriptTypeCode, scriptEnumDispatchMode, scriptIncludesDispatchDisabled, structuredFormUnmatchedRowsExcluded, confidenceBreakdownVisible, integerSpreadPushRefundGuard, metaStorageVersioned, strictModelValidationMode, microTrendSmoothingMode, h2hBigAvgThreshold, spreadTenPointBucketGuard, weakSignalLowWinRelaxed, keyNumberMarginWeighting, dynamicTotalSigmaMode, correlatedKellyExposureGuard, integerSpreadPushEvAdjusted, spreadPushProbability, blowoutVarianceSigmaGuard, blowoutSigmaKappa, blowoutSigmaTrigger, sigmaAdjustedForBlowout, blowoutAdjustedSigma, shockTrendObserveGuard, scriptScoreMarginGuard, scriptScoreMargin, scriptScoreMarginThreshold, marketShockObserved, bilateralNormalWeightedMapping, bilateralMappingMode, blowoutLogSigmaGuard, confidenceCapRuleCount, strictModelFiniteGuard, smallWinProbParabolicScoring, dynamicFuzzyWinZoneGuard, fuzzyWinLower, fuzzyWinUpper, marginShockRelativeGuard, marginShockDetected, deepSmallRequiresWeakCoverGuard, deepSmallWeakCoverGateBlocked, directionalConflictHardBlock, consistencyGateMode, ratioSoftSaturationScoring, smoothTenPointBoundaryWeight, smallWinProbSmoothScoring, marketVsNormalEvidenceGuard, keyNumberMappingOnlyGuard, marginPowerDevigUnified, bucketBoundaryWeight, marketBigExcess, marketSmallExcess, marketModelEvidenceDirection, scriptBucketSource, totalLineMarginSigmaFactor, logitShockGuard, weakTeamTotalGuard, impliedWeakTeamTotal, impliedStrongTeamTotal, weakTeamTotalLow, marginBayesianBlendGuard, densityGradientTailMappingGuard, marginDynamicBlendGuard, bilateralSevenBucketSliceFixed, scriptBlendAlphaSmall, scriptBlendAlphaMid, scriptBlendAlphaHuge, scriptBlendAlphaBaseSmall, scriptBlendAlphaBaseMid, scriptBlendAlphaBaseHuge, scriptBlendAlphaText, bayesianPosteriorBucket, bayesianConflictWithScript, bayesianReliability, bayesianH2hSampleSize, bayesianPriorWeight, bayesianSampleCredibility, bayesianUncalibratedEvidenceMode, bayesianPosteriorStrongSmall, bayesianPosteriorStrongBig, bayesianPosteriorUpset, bayesianHit, decisionEngine, decisionFinalAction, decisionAutoCount, decisionReviewCount, topDecisionFamily, topDecisionAction, topDecisionEv, topDecisionReliability, topDecisionSafetyMargin, decisionProfit, decisionStake, decisionHasBet, decisionWin, decisionLose, scriptPortfolio, scriptPortfolioType, scriptPortfolioName, scriptPortfolioPlannedPct, scriptPortfolioIsCombo, scriptPortfolioLegCount, scriptPortfolioNotes, scriptPortfolioMode, scriptPortfolioHasValueAnchor, scriptPortfolioHasNearFairAnchor, covarianceOptimizerMode, portfolioPositiveCorrLoad, portfolioNetCorrLoad, portfolioUtilityScore, portfolioEffectiveMaxPct, portfolioLongOnlyGuard, portfolioCoordinateDescent, portfolioCoordinateDescentConverged, portfolioCoordinateDescentIterations, portfolioCoordinateDescentObjectiveImprovement:Number(scriptPortfolio.optimizer?.coordinateDescentObjectiveImprovement), covarianceExactEventCovarianceGuard, bilateralIndependentMarginDevigGuard:!!features.bilateralIndependentMarginDevigGuard, empiricalKeyPushGuard:!!features.empiricalKeyPushGuard, objectiveConvergenceGuard:!!features.objectiveConvergenceGuard, portfolioKellyScaled, portfolioPoisonRejected, covarianceRiskAversionLambda, baseRiskAversionLambda, dynamicLambdaMultiplier, dynamicLambdaGuard, ridgeGamma, ridgeTraceAvg, ridgeTraceAlpha, ridgeConditionEstimate, ridgeConditionDangerRatio, ridgeConditionAmplifier, adaptiveRidgeTraceConditionGuard, ridgeRegularizationGuard, adaptiveRidgeRegularizationGuard, pushDominatedLegKickoutGuard, timeDecayMainDecisionDisabled, timeDecayShadowLiquidityGate, timeDecayShadowWeight, tcLiquidityKellyPenaltyGuard, tcLiquidityKellyAvgMultiplier, tcLiquidityKellyMinMultiplier, softKellyFractionDiagnostic, kellyBudgetCapPct, softKellyBudgetShrinkDisabled, coordinateDescentInnerProjectionDisabled, coordinateDescentExactLineSearch, coordinateDescentFinalProjectionApplied, correlationLoadRiskAverseDisplay, integerSpreadCovarianceContinuousApproximation, hyperparameterSensitivityGuard, hyperparameterMinBacktestSamples, shinDevigMainDecisionDisabled, shinDevigFallbackMethod, continuityFirstWinLeftBoundary, portfolioHardCapApplied, portfolioPushVarianceStripped, portfolioLowTrustKicked, portfolioSingularFallback, portfolioCovarianceDeterminant, portfolioDynamicExactPairs, dynamicSpreadMarginOverlapCovariance, marginAlphaZeroFallbackGuard, softKellyScalingGuard, tcOverroundVariancePenaltyGuard, formTeamMatchErrors};
+  });
+}
+function sampleGate(n,min){ if(n<50)return {cls:'warn',txt:`样本${n}场，少于50场，只记录不调参`}; if(n<min)return {cls:'warn',txt:`样本${n}场，可以观察方向，但未达到${min}场正式调参门槛`}; return {cls:'ok',txt:`样本${n}场，达到正式调参门槛`}; }
+function evaluateZAndH2H(){
+  const zVals=samples.map(s=>Number.isFinite(s.zError)?s.zError:(Number.isFinite(s.err)&&Number.isFinite(s.sigma)&&s.sigma>0?s.err/s.sigma:NaN)).filter(Number.isFinite);
+  const zMean=mean(zVals); const zSd=zVals.length?Math.sqrt(mean(zVals.map(z=>(z-zMean)*(z-zMean)))):NaN;
+  let zAdvice='z样本不足';
+  if(zVals.length>=50){
+    const muMsg=Math.abs(zMean)>0.15?'z均值偏离0，说明μ仍有系统性偏差':'z均值接近0，μ偏差暂可接受';
+    const sigMsg=zSd>1.15?'z标准差>1，σ偏小或尾部偏肥':(zSd<0.85?'z标准差<1，σ偏大':'z标准差接近1，σ暂可接受');
+    zAdvice=`${muMsg}；${sigMsg}`;
+  }
+  const h2hRows=[
+    groupStats('结构化比分表合计≥20行',samples.filter(s=>s.structuredScoreRows>=20)),
+    groupStats('交锋+近况合计≥10场',samples.filter(s=>s.contextN>=10)),
+    groupStats('交锋≥10且近况≥10场',samples.filter(s=>s.h2hN>=10&&s.formN>=10)),
+    groupStats('交锋/近况支持大胜倾向',samples.filter(s=>s.contextN>=10&&s.h2hBig>=0.45)),
+    groupStats('交锋/近况支持小胜倾向',samples.filter(s=>s.contextN>=10&&s.h2hSmall>=0.45)),
+    groupStats('交锋/近况显示弱队韧性',samples.filter(s=>s.contextN>=10&&s.h2hUpset>=0.35)),
+    groupStats('交锋/近况平均总分≥220',samples.filter(s=>s.contextN>=10&&s.h2hAvgTotal>=220))
+  ];
+  return {zMean,zSd,zN:zVals.length,zAdvice,h2hRows};
+}
+function renderZAndH2H(evalObj){
+  $('zDecision').innerHTML=`<b>z误差：</b>样本${evalObj.zN}；均值 ${num(evalObj.zMean)}；标准差 ${num(evalObj.zSd)}。${evalObj.zAdvice}<br><b>交锋近况：</b>只作为低权重辅助。若“交锋支持”组命中率长期不能高于总体，后续应降低或关闭H2H权重。`;
+  $('zTable').innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>剧本命中率/解释层</th><th>判断</th></tr></thead><tbody>'+evalObj.h2hRows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.n<20?'样本不足':(r.acc>=0.56?'可保留低权重':'效果一般，建议降权')}</td></tr>`).join('')+'</tbody>';
+}
+
+function evaluateBilateralStats(){
+  const rows=[
+    groupStats('Pinnacle双边胜分差完整',samples.filter(s=>s.bilateralPinnacleFull)),
+    groupStats('Pinnacle双边胜分差不完整/缺失',samples.filter(s=>!s.bilateralPinnacleFull)),
+    groupStats('体彩双边胜分差完整',samples.filter(s=>s.bilateralLotteryFull)),
+    groupStats('有弱队胜分差数据',samples.filter(s=>s.weakMarginAvailable)),
+    groupStats('爆冷风险 high',samples.filter(s=>s.upsetRiskLevel==='high')),
+    groupStats('爆冷风险 medium',samples.filter(s=>s.upsetRiskLevel==='medium')),
+    groupStats('爆冷风险 low',samples.filter(s=>s.upsetRiskLevel==='low')),
+    groupStats('弱队小爆冷信号',samples.filter(s=>s.weakSmallUpsetSignal)),
+    groupStats('弱队大胜爆冷信号',samples.filter(s=>s.weakBigUpsetSignal)),
+    groupStats('full_bilateral_independent_devig兼容样本',samples.filter(s=>s.bilateralMarginMode==='full_bilateral_independent_devig'||s.bilateralModeCompatibilityGuard)),
+    groupStats('双边小胜集中/胶着',samples.filter(s=>s.bothSideSmallMarginCluster)),
+    groupStats('触发双边自动降级',samples.filter(s=>s.bilateralAutoBetDowngrade)),
+    groupStats('触发胜分差拦截',samples.filter(s=>s.bilateralAutoBetBlockMargin))
+  ];
+  const high=rows.find(r=>r.name==='爆冷风险 high'), low=rows.find(r=>r.name==='爆冷风险 low');
+  let advice='双边胜分差样本不足，先只记录，不调阈值。';
+  if(high&&low&&high.n>=20&&low.n>=20){
+    advice = high.acc + 0.06 < low.acc ? '爆冷风险 high 组强队剧本命中率/解释层更低，风险雷达方向有效，应继续保守拦截胜分差。' : '爆冷风险 high 组未明显更差，暂不提高权重；仍保留低权重风控。';
+  }
+  return {rows,advice,summary:rows.slice(4,7).map(r=>`${r.name}${r.n}场，命中率${pct(r.acc)}`).join('；')};
+}
+function renderBilateralStats(evalObj){
+  $('bilateralDecision').innerHTML=`<b>双边胜分差复盘：</b>${evalObj.advice}<br>${evalObj.summary||''}<br>目标：验证弱队小爆冷/胶着提示是否真的会拉低强队剧本和胜分差命中率。`;
+  $('bilateralTable').innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>剧本命中率/解释层</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.n<20?'样本少':(r.acc>=0.58?'表现较好':'需观察/降权')}</td></tr>`).join('')+'</tbody>';
+}
+
+function evaluateLotteryMoneylineStats(){
+  const rows=[
+    groupStats('已启用体彩胜负盘输入模式',samples.filter(s=>s.lotteryMoneylineInputMode)),
+    groupStats('体彩胜负盘与Pinnacle差异很小',samples.filter(s=>s.lotteryMoneylineLevel==='aligned')),
+    groupStats('体彩胜负盘交易层差异警告',samples.filter(s=>s.lotteryMoneylineLevel==='warning')),
+    groupStats('体彩胜负盘交易层严重差异',samples.filter(s=>s.lotteryMoneylineLevel==='severe_conflict')),
+    groupStats('缺少体彩胜负盘',samples.filter(s=>s.lotteryMoneylineLevel==='missing'||!s.lotteryMoneyRows)),
+    groupStats('体彩胜负盘差异≥8%（仅提示）',samples.filter(s=>Number.isFinite(s.lotteryMoneylineAbsGap)&&s.lotteryMoneylineAbsGap>=0.08)),
+    groupStats('体彩胜负盘差异≥16%（仅提示）',samples.filter(s=>Number.isFinite(s.lotteryMoneylineAbsGap)&&s.lotteryMoneylineAbsGap>=0.16)),
+    groupStats('体彩胜负盘调整后差异≥8%（仅提示）',samples.filter(s=>Number.isFinite(s.lotteryMoneylineAdjustedGap)&&s.lotteryMoneylineAdjustedGap>=0.08)),
+    groupStats('体彩胜负盘调整后差异≥16%（仅提示）',samples.filter(s=>Number.isFinite(s.lotteryMoneylineAdjustedGap)&&s.lotteryMoneylineAdjustedGap>=0.16))
+  ];
+  const severe=rows.find(r=>r.name==='体彩胜负盘交易层严重差异');
+  let advice='体彩胜负盘只复盘交易层 EV / 回报 / 可下注赔率差异，不调剧本阈值，不作为胜率或置信度依据。';
+  if(severe&&severe.n>=20){ advice += ' 严重差异组只用于观察体彩交易端是否存在错价或录入异常，不能据此提高或降低 Pinnacle 剧本判断。'; }
+  return {rows, advice, summary:rows.slice(1,4).map(r=>`${r.name}${r.n}场，命中率${pct(r.acc)}`).join('；')};
+}
+function renderLotteryMoneylineStats(evalObj){
+  const box=$('lotteryMoneylineDecision'), table=$('lotteryMoneylineTable'); if(!box||!table)return;
+  box.innerHTML=`<b>体彩胜负盘交易层复盘：</b>${evalObj.advice}<br>${evalObj.summary||''}<br>原则：Pinnacle 是唯一概率源；体彩主胜/主负只用于 EV、奖金、回报和交易层差异提示，不参与市场倾向、剧本分类、置信度或自动拦截。`;
+  table.innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>剧本命中率/解释层</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.n<20?'样本少':'仅交易层提示，不调剧本'}</td></tr>`).join('')+'</tbody>';
+}
+
+function evaluateFreshnessStats(){
+  const rows=[
+    groupStats('Pinnacle概率源可用',samples.filter(s=>s.freshnessStatus!=='stale_blocked'&&!s.freshnessBlocked)),
+    groupStats('stale_blocked（仅Pinnacle概率源硬风险）',samples.filter(s=>s.freshnessStatus==='stale_blocked'||s.freshnessBlocked)),
+    groupStats('Pinnacle数据过旧',samples.filter(s=>Number.isFinite(s.pinnacleAgeMinutes)&&s.pinnacleAgeMinutes>120)),
+    groupStats('Pinnacle硬风险标记',samples.filter(s=>s.freshnessBlocked))
+  ];
+  const fresh=rows.find(r=>r.name==='Pinnacle概率源可用'), blocked=rows.find(r=>r.name==='stale_blocked（仅Pinnacle概率源硬风险）');
+  let advice='只复盘 Pinnacle 概率源是否缺失或过旧。体彩最后一行赔率视为当前可下注赔率；体彩更新时间、体彩 age、距开赛时间、平台时间差不进入风控分组，不作为降级或拦截依据。';
+  if(fresh&&blocked&&fresh.n>=20&&blocked.n>=10){
+    advice += blocked.acc + 0.06 < fresh.acc ? ' stale_blocked 组命中率更低，Pinnacle 概率源过旧硬风险方向有效。' : ' stale_blocked 组暂未明显更差，但 Pinnacle 概率源缺失/过旧仍应保持硬风险。';
+  }
+  return {rows,advice,summary:rows.map(r=>`${r.name}${r.n}场，命中率${pct(r.acc)}`).join('；')};
+}
+function renderFreshnessStats(evalObj){
+  $('freshnessDecision').innerHTML=`<b>Pinnacle概率源时效硬风险复盘：</b>${evalObj.advice}<br>${evalObj.summary||''}<br>v13.57.0口径：体彩抓取表的最后一行就是当前可下注赔率；体彩时间戳、体彩停更、体彩 age、距开赛时间、平台时间差只保留为样本记录，不参与剧本胜率、置信度、候选入池、优化器或分仓复盘。`;
+  $('freshnessTable').innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>剧本命中率/解释层</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.name.includes('Pinnacle')||r.name.includes('stale_blocked')?'概率源硬风险复盘':(r.n<20?'样本少':'观察')}</td></tr>`).join('')+'</tbody>';
+}
+
+
+function labelFromScriptCode(code){ if(code==='strong_big_win')return '强队大胜'; if(code==='strong_small_win')return '强队小胜'; if(code==='weak_cover')return '弱队咬住'; if(code==='upset_risk')return '爆冷/高风险'; if(code==='observe')return '观望'; return code||'-'; }
+function evaluateScriptCompetitionV57(){
+  const withComp=samples.filter(s=>s.scriptCompetition && s.scriptCompetition.version);
+  const noComp=samples.length-withComp.length;
+  const groups=['strong_big_win','strong_small_win','weak_cover','upset_risk'].map(code=>{const arr=withComp.filter(s=>s.scriptCompetitionTopCode===code); const hit=arr.filter(s=>s.marketLeanHit||s.hit).length; const formed=arr.filter(s=>s.scriptCompetitionFormed).length; return {code,name:labelFromScriptCode(code),n:arr.length,formed,hit,acc:arr.length?hit/arr.length:NaN,avgTop:mean(arr.map(s=>s.scriptCompetitionTopScore).filter(Number.isFinite)),avgGap:mean(arr.map(s=>s.scriptCompetitionScoreGap).filter(Number.isFinite)),hard:mean(arr.map(s=>s.scriptCompetitionHardConflicts.length))};});
+  const formed=withComp.filter(s=>s.scriptCompetitionFormed);
+  const observe=withComp.filter(s=>!s.scriptCompetitionFormed);
+  const advice=noComp>0?'部分JSON缺少scriptCompetition；请用v13.57.0以后主工具导出复盘。':(formed.length<withComp.length*0.25?'多数样本未成型，说明竞争模型偏保守；需观察观望样本是否有效降低亏损。':'已有足够成型剧本，重点比较成型组与观望组ROI。');
+  const summary=`含scriptCompetition ${withComp.length}/${samples.length}；成型${formed.length}，观望/不成型${observe.length}；平均topScore ${num(mean(withComp.map(s=>s.scriptCompetitionTopScore).filter(Number.isFinite)))}；平均gap ${num(mean(withComp.map(s=>s.scriptCompetitionScoreGap).filter(Number.isFinite)))}`;
+  return {groups,withComp,noComp,formed,observe,advice,summary};
+}
+function renderScriptCompetitionV57(evalObj){
+  const box=$('scriptCompetitionDecision'), table=$('scriptCompetitionReviewTable'); if(!box||!table)return;
+  box.innerHTML=`<b>四候选竞争复盘：</b>${evalObj.summary}<br><b>建议：</b>${evalObj.advice}`;
+  table.innerHTML='<thead><tr><th>第一候选</th><th>样本</th><th>成型</th><th>倾向/剧本命中</th><th>平均Top分</th><th>平均Gap</th><th>平均硬冲突数</th></tr></thead><tbody>'+evalObj.groups.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${r.formed}</td><td>${pct(r.acc)}</td><td>${num(r.avgTop)}</td><td>${num(r.avgGap)}</td><td>${num(r.hard)}</td></tr>`).join('')+'</tbody>';
+}
+function evaluateScriptConfidenceV2(){
+  const rows=samples.filter(s=>s.scriptConfidenceV2 && s.scriptConfidenceV2.version);
+  const hitHigh=rows.filter(s=>Number(s.confidenceFinalScoreV2)>=65).map(s=>s.hit?1:0);
+  const hitLow=rows.filter(s=>Number(s.confidenceFinalScoreV2)<65).map(s=>s.hit?1:0);
+  const formed=rows.filter(s=>s.scriptCompetitionFormed);
+  const observe=rows.filter(s=>!s.scriptCompetitionFormed);
+  const advice=rows.length<30?'样本不足，先只看v2置信度是否解释充分，不调参。':(mean(hitHigh)>mean(hitLow)+0.08?'高置信组明显更好，v2置信度方向有效。':'高低置信组差异不明显，需继续复盘capRules和冲突账本。');
+  const summary=`含scriptConfidenceV2 ${rows.length}/${samples.length}；高置信≥65 ${hitHigh.length}场，命中${pct(mean(hitHigh))}；低置信 ${hitLow.length}场，命中${pct(mean(hitLow))}；成型组${formed.length}，观望组${observe.length}`;
+  return {rows,advice,summary,hitHigh,hitLow};
+}
+function renderScriptConfidenceV2Stats(evalObj){
+  const box=$('scriptConfidenceV2Decision'), table=$('scriptConfidenceV2ReviewTable'); if(!box||!table)return;
+  box.innerHTML=`<b>剧本胜出质量置信度：</b>${evalObj.summary}<br><b>建议：</b>${evalObj.advice}`;
+  table.innerHTML='<thead><tr><th>#</th><th>比赛</th><th>原始证据分</th><th>最终置信度</th><th>剧本优势</th><th>市场一致</th><th>数据质量</th><th>趋势稳定</th><th>模型验真</th><th>H2H</th><th>风险惩罚</th><th>封顶/冲突</th></tr></thead><tbody>'+evalObj.rows.map(s=>`<tr><td>${s.i}</td><td>${s.away} vs ${s.home}</td><td>${num(s.confidenceRawEvidenceScoreV2)}</td><td>${num(s.confidenceFinalScoreV2)}</td><td>${num(s.scriptClarityV2)}</td><td>${num(s.marketAgreementV2)}</td><td>${num(s.dataQualityV2)}</td><td>${num(s.trendStabilityV2)}</td><td>${num(s.modelValidationV2)}</td><td>${num(s.h2hSupportV2)}</td><td>${num(s.riskPenaltyV2)}</td><td style="text-align:left;white-space:normal">${(s.confidenceCapRulesV2||[]).map(x=>'封顶'+x.limit+':'+x.reason).concat(s.confidenceConflictLedgerV2||[]).slice(0,4).join('；')||'-'}</td></tr>`).join('')+'</tbody>';
+}
+function analyze(){
+  const n=samples.length; if(!n){$('decision').innerHTML='没有读到有效样本。请导入篮球v12.9主工具导出的JSON，并确认已填写最终比分。';return;}
+  const min=Number($('minSamples').value||100), currentSigma=Number($('currentSigma').value||12.5), currentMu=Number($('currentMuCorrection').value||0);
+  const gate=sampleGate(n,min);
+  const rawErrs=samples.map(s=>s.rawErr).filter(Number.isFinite);
+  const currErrs=samples.map(s=>s.actual-(s.rawMu+currentMu)).filter(Number.isFinite);
+  const usedErrs=samples.map(s=>s.err).filter(Number.isFinite);
+  const avgRawErr=mean(rawErrs), avgCurrErr=mean(currErrs), avgUsedErr=mean(usedErrs);
+  const suggestedMu=Number.isFinite(avgRawErr)?avgRawErr:0;
+  const muDiff=Math.abs(suggestedMu-currentMu);
+  const muAction = n<min ? '样本不足，暂不正式修改μ' : (muDiff>=1.5 ? `建议把μ修正值从 ${num(currentMu)} 调整到 ${num(suggestedMu)} 分` : '当前μ修正值与样本建议差距不大，暂不修改');
+  const sigmaRows=[]; let best={sigma:NaN,nll:Infinity};
+  for(let sig=8;sig<=18.0001;sig+=0.1){
+    let nll=0,c=0;
+    for(const s of samples){const adj=Number.isFinite(s.adj)?s.adj:1; const use=sig*adj; const mu=s.rawMu+suggestedMu; const v=normalNll(s.actual,mu,use); if(Number.isFinite(v)){nll+=v;c++;}}
+    if(c){const avg=nll/c; sigmaRows.push({sigma:sig,avg}); if(avg<best.nll)best={sigma:sig,nll:avg};}
+  }
+  const currentRow=sigmaRows.reduce((a,b)=>Math.abs(b.sigma-currentSigma)<Math.abs(a.sigma-currentSigma)?b:a,sigmaRows[0]);
+  const sigmaDiff=Math.abs(best.sigma-currentSigma);
+  const sigmaAction = n<min ? '样本不足，暂不正式修改σ' : (sigmaDiff>=0.5 ? `建议把基础σ从 ${num(currentSigma)} 调整到 ${num(best.sigma)}` : '当前σ与样本最优σ差距不大，暂不修改');
+  const hit=samples.filter(s=>s.hit).length, acc=hit/n;
+  const modelRmse=rmse(currErrs), mae=mean(currErrs.map(Math.abs));
+  const confEval=evaluateConfidence();
+  const scriptCompetitionEval=evaluateScriptCompetitionV57();
+  const scriptConfidenceV2Eval=evaluateScriptConfidenceV2();
+  const consistencyEval=evaluateConsistencyStats();
+  const v7Eval=evaluateV6Specific();
+  const gateEval=evaluateAutoGateStats();
+  const shadowEval=evaluateShadowModels();
+  const bootEval=evaluateBootstrap();
+  const zEval=evaluateZAndH2H();
+  const bilateralEval=evaluateBilateralStats();
+  const freshnessEval=evaluateFreshnessStats();
+  const lotteryMoneylineEval=evaluateLotteryMoneylineStats();
+  const decisionEngineEval=evaluateDecisionEngineStats();
+  const scriptPortfolioEval=evaluateScriptPortfolioStats();
+  const bayesianRiskEval=evaluateBayesianRiskStats();
+  const strategyProfileEval=suggestStrategyProfile();
+  let finalAction = `<span class="${gate.cls}">${gate.txt}</span><br>`;
+  finalAction += `<b>第一步 μ：</b>${muAction}<br><b>第二步 σ：</b>${sigmaAction}<br><b>第三步 置信度：</b>${confEval.action}<br><b>第三-B步 四候选竞争：</b>${scriptCompetitionEval.advice}<br><b>第三-C步 胜出质量置信度：</b>${scriptConfidenceV2Eval.advice}<br><b>第四步 一致性矩阵：</b>${consistencyEval.advice}<br><b>第五步 自动下注硬门槛：</b>${gateEval.advice}<br><b>第六步 v10.22专项：</b>${v7Eval.advice}<br><b>第七步 双边胜分差：</b>${bilateralEval.advice}<br><b>第八步 Pinnacle概率源时效硬风险：</b>${freshnessEval.advice}<br><b>第九步 体彩胜负盘交易层：</b>${lotteryMoneylineEval.advice}<br><b>第十步 v13.55概率源交易决策：</b>${decisionEngineEval.advice}<br><b>第十一步 v13.55贝叶斯/动态风险：</b>${bayesianRiskEval.advice}<br><b>第十二步 小样本影子模型：</b>${shadowEval.advice}`;
+  $('decision').innerHTML=`<b>复盘结论：</b><br>${finalAction}<br><br><b>原则：</b>先修正μ，再校准σ；然后检查高置信/一致性支持是否真的更准，强制降级组是否真的更差。`;
+  $('summary').innerHTML=`<div class="metric"><div class="k">有效样本</div><div class="v">${n}</div></div><div class="metric"><div class="k">剧本命中率/解释层</div><div class="v">${pct(acc)}</div></div><div class="metric"><div class="k">建议μ修正</div><div class="v">${num(suggestedMu)}</div></div><div class="metric"><div class="k">建议基础σ</div><div class="v">${num(best.sigma)}</div></div>`;
+  $('params').innerHTML=`<b>① μ系统性偏差：</b>原始μ平均误差 ${num(avgRawErr)}；当前μ修正 ${num(currentMu)} 后平均误差 ${num(avgCurrErr)}；建议μ修正 ${num(suggestedMu)}。<br><b>② σ过大/过小：</b>在建议μ修正后，样本最优基础σ为 <b>${num(best.sigma)}</b>；当前σ平均NLL ${num(currentRow?.avg)}；最优NLL ${num(best.nll)}；当前RMSE ${num(modelRmse)}；MAE ${num(mae)}。<br><b>③ 置信度有效性：</b>${confEval.summary}<br><b>③-B 四候选竞争：</b>${scriptCompetitionEval.summary}<br><b>③-C 胜出质量置信度：</b>${scriptConfidenceV2Eval.summary}<br><b>④ 一致性矩阵：</b>${consistencyEval.summary}<br><b>⑤ 自动下注硬门槛：</b>${gateEval.summary}<br><b>⑥ v10.22专项：</b>${v7Eval.summary}<br><b>⑦ 双边胜分差：</b>${bilateralEval.summary}<br><b>⑧ Pinnacle概率源时效硬风险：</b>${freshnessEval.summary}<br><b>⑨ 体彩胜负盘交易层：</b>${lotteryMoneylineEval.summary}<br><b>⑩ v13.55概率源交易决策：</b>${decisionEngineEval.summary}<br><b>⑪ v13.55贝叶斯/动态风险：</b>${bayesianRiskEval.summary}<br><b>⑫ 小样本影子模型：</b>${shadowEval.summary}<br><b>⑬ z误差/交锋近况：</b>${zEval.zAdvice}`;
+  renderMuTable(currentMu,suggestedMu);
+  renderSigmaTable(sigmaRows,best,currentSigma);
+  renderScriptTable(confEval);
+  renderScriptCompetitionV57(scriptCompetitionEval);
+  renderScriptConfidenceV2Stats(scriptConfidenceV2Eval);
+  renderConsistencyTable(consistencyEval);
+  renderAutoGateTable(gateEval);
+  renderV6Table(v7Eval);
+  renderShadowModels(shadowEval);
+  renderBootstrap(bootEval);
+  renderZAndH2H(zEval);
+  renderBilateralStats(bilateralEval);
+  renderFreshnessStats(freshnessEval);
+  renderLotteryMoneylineStats(lotteryMoneylineEval);
+  renderDecisionEngineStats(decisionEngineEval);
+  renderScriptPortfolioStats(scriptPortfolioEval);
+  renderBayesianRiskStats(bayesianRiskEval);
+  renderStrategyProfileAdvice(strategyProfileEval);
+  renderSampleTable();
+}
+function renderMuTable(currentMu,suggestedMu){
+  const rows=[];
+  for(let c=-4;c<=4.0001;c+=0.5){
+    const errs=samples.map(s=>s.actual-(s.rawMu+c)).filter(Number.isFinite);
+    rows.push({corr:c,avg:mean(errs),rmse:rmse(errs),mae:mean(errs.map(Math.abs))});
+  }
+  $('muTable').innerHTML='<thead><tr><th>μ修正值</th><th>平均误差</th><th>RMSE</th><th>MAE</th><th>状态</th></tr></thead><tbody>'+rows.map(r=>`<tr><td>${num(r.corr)}</td><td>${num(r.avg)}</td><td>${num(r.rmse)}</td><td>${num(r.mae)}</td><td>${Math.abs(r.corr-suggestedMu)<0.251?'建议':(Math.abs(r.corr-currentMu)<0.251?'当前':'')}</td></tr>`).join('')+'</tbody>';
+}
+function renderSigmaTable(sigmaRows,best,current){
+  $('sigmaTable').innerHTML='<thead><tr><th>基础σ</th><th>平均负对数似然NLL</th><th>状态</th></tr></thead><tbody>'+sigmaRows.filter((r,idx)=>idx%5===0||Math.abs(r.sigma-best.sigma)<0.051||Math.abs(r.sigma-current)<0.051).map(r=>`<tr><td>${num(r.sigma)}</td><td>${num(r.avg)}</td><td>${Math.abs(r.sigma-best.sigma)<0.051?'建议最优':(Math.abs(r.sigma-current)<0.051?'当前':'')}</td></tr>`).join('')+'</tbody>';
+}
+function evaluateConfidence(){
+  const buckets=[{name:'90+高(110分制)',min:90,max:111},{name:'65-89中高',min:65,max:90},{name:'50-64中',min:50,max:65},{name:'<50低',min:-Infinity,max:50}];
+  const rows=buckets.map(b=>{const a=samples.filter(s=>Number.isFinite(s.conf)&&s.conf>=b.min&&s.conf<b.max); const hit=a.filter(s=>s.hit).length; const conflict=a.filter(s=>s.conflict).length; return {...b,n:a.length,hit,acc:a.length?hit/a.length:NaN,conflict,conflictRate:a.length?conflict/a.length:NaN};});
+  const high=rows.find(r=>r.name==='90+高(110分制)'), low=rows.find(r=>r.name==='<50低'), mid=rows.find(r=>r.name==='65-89中高');
+  let action='样本不足，暂不调整置信度阈值';
+  const enough=samples.length>=Number($('minSamples').value||100);
+  if(enough){
+    if(high.n>=10 && low.n>=10 && high.acc<=low.acc){action='高置信段命中率没有高于低置信段，建议下调评分模型权重或提高高置信门槛';}
+    else if(high.n>=10 && high.acc>=0.58){action='高置信段有区分度，可保留当前90分高置信门槛（110分制）';}
+    else if(mid.n>=15 && mid.acc>=(low.acc||0)+0.08){action='中高置信段已有区分度，可重点观察65分以上样本';}
+    else {action='置信度分层区分度一般，暂不提高下注等级，继续积累样本';}
+  }
+  const summary=rows.map(r=>`${r.name}：${r.n}场，命中率${pct(r.acc)}`).join('；')+'。'+action;
+  return {rows,action,summary};
+}
+function renderScriptTable(confEval){
+  const leanEval=evaluateMarketLeanStats();
+  $('confidenceDecision').innerHTML=confEval.summary+`<br><b>市场倾向复盘：</b>${leanEval.summary}<br><b>口径：</b>市场倾向只验证Pinnacle盘口结构方向；v13.57.0置信度为真实110分制，不做比例映射；65分就是实际风险闸口提示；同线追踪只用体彩让分线作为执行锚点，概率和趋势仍来自Pinnacle同线赔率去水，不得由体彩赔率或体彩时效反向参与。`;
+  const confRows=confEval.rows.map(r=>{let judge='样本不足'; if(r.n>=10){judge=r.acc>=0.58?'表现较好':(r.acc>=0.50?'一般':'偏弱');} return `<tr><td>置信度段</td><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.conflict}</td><td>${pct(r.conflictRate)}</td><td>${judge}</td></tr>`;}).join('');
+  const leanRows=leanEval.groups.map(r=>`<tr><td>市场倾向</td><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>-</td><td>-</td><td>${r.n<20?'样本少':(r.acc>=0.56?'倾向可观察':'倾向需降权')}</td></tr>`).join('');
+  const obsRows=leanEval.observeRows.filter(r=>r.n>0).map(r=>`<tr><td>观望细分</td><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>-</td><td>${Number.isFinite(r.avgProfit)?num(r.avgProfit):'-'}</td><td>${r.n<20?'样本少':'看真实ROI与错过率'}</td></tr>`).join('');
+  $('scriptTable').innerHTML='<thead><tr><th>类型</th><th>分组</th><th>样本数</th><th>命中率/解释层</th><th>冲突样本</th><th>冲突率/均利</th><th>判断</th></tr></thead><tbody>'+confRows+leanRows+obsRows+'</tbody>';
+}
+function evaluateConsistencyStats(){
+  const withC=samples.filter(s=>s.consistency);
+  if(!withC.length)return {rows:[],advice:'没有一致性矩阵字段，请使用篮球v10工具导出的JSON',summary:'无一致性矩阵数据'};
+  const groups=[
+    ['视觉冲突',s=>s.visualConflict||s.consistency.visualConflict],
+    ['无视觉冲突',s=>!(s.visualConflict||s.consistency.visualConflict)],
+    ['旧版强制降级',s=>s.consistency.hardDowngrade],
+    ['支持≥4项',s=>Number(s.consistency.support)>=4],
+    ['反对≥2项',s=>Number(s.consistency.oppose)>=2],
+    ['支持≥3且反对≤1',s=>Number(s.consistency.support)>=3&&Number(s.consistency.oppose)<=1],
+    ['支持≤1且反对≥1',s=>Number(s.consistency.support)<=1&&Number(s.consistency.oppose)>=1]
+  ];
+  const rows=groups.map(g=>{const arr=withC.filter(g[1]);const hit=arr.filter(x=>x.hit).length;return {name:g[0],n:arr.length,hit,acc:arr.length?hit/arr.length:NaN,conflict:arr.filter(x=>x.conflict).length};});
+  const vc=rows.find(r=>r.name==='视觉冲突'), clean=rows.find(r=>r.name==='无视觉冲突'), sup4=rows.find(r=>r.name==='支持≥4项'), opp2=rows.find(r=>r.name==='反对≥2项');
+  let advice='一致性矩阵样本不足，v12.5起只作为可视化排序工具，不作为独立硬拦截。';
+  if(vc&&clean&&vc.n>=20&&clean.n>=20){advice = vc.acc < clean.acc ? '视觉冲突组命中率低于无冲突组，说明矩阵有风险提示价值，但仍不建议独立硬拦截' : '视觉冲突组未明显更差，继续只作展示，不进入硬门槛';}
+  if(sup4&&opp2&&sup4.n>=15&&opp2.n>=15&&sup4.acc<=opp2.acc)advice+='；支持≥4项没有优于反对≥2项，说明一致性矩阵排序价值不足';
+  const summary=rows.map(r=>`${r.name}${r.n}场，命中率${pct(r.acc)}`).join('；');
+  return {rows,advice,summary};
+}
+function renderConsistencyTable(evalObj){
+  if(!evalObj.rows.length){$('consistencyDecision').innerHTML=evalObj.advice;$('consistencyTable').innerHTML='';return;}
+  $('consistencyDecision').innerHTML=`<b>一致性矩阵复盘：</b>${evalObj.advice}<br>原则：支持项越多，剧本命中率/解释层应越高；v12.5起一致性矩阵只评价排序/提示价值，不再作为自动硬拦截。`;
+  $('consistencyTable').innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>剧本命中率/解释层</th><th>原置信冲突数</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.conflict}</td><td>${r.n<20?'样本少':(r.acc>=0.58?'表现较好':'需观察/调整')}</td></tr>`).join('')+'</tbody>';
+}
+function reasonHas(s,kw){return (s.autoGateReasons||[]).some(r=>String(r).includes(kw));}
+function evaluateAutoGateStats(){
+  const withGate=samples.filter(s=>Number.isFinite(s.activeCount)||s.autoGateReasons.length||s.autoBetBlocked);
+  if(!withGate.length)return {rows:[],advice:'没有自动下注硬门槛字段，请使用篮球v12.9主工具导出的JSON',summary:'无自动下注门槛数据'};
+  const groups=[
+    ['自动允许',s=>!s.autoBetBlocked],
+    ['自动拦截',s=>s.autoBetBlocked],
+    ['拦截：置信度不足',s=>s.autoBetBlocked&&reasonHas(s,'置信度')],
+    ['拦截：数据/历史不足',s=>s.autoBetBlocked&&(reasonHas(s,'不足3条')||reasonHas(s,'历史不足')||reasonHas(s,'不足2条'))],
+    ['拦截：胜负盘不足',s=>s.autoBetBlocked&&reasonHas(s,'胜负盘')],
+    ['拦截：灰色地带',s=>s.autoBetBlocked&&reasonHas(s,'灰色地带')],
+    ['拦截：EV不足',s=>s.autoBetBlocked&&reasonHas(s,'EV')],
+    ['拦截：大盘口低可信',s=>s.autoBetBlocked&&(s.deepSpreadBlocked||reasonHas(s,'大盘口'))],
+    ['拦截：盘口差置信衰减',s=>s.autoBetBlocked&&(reasonHas(s,'盘口差')||Number(s.lineConfidenceWeight)<0.75)],
+    ['允许且EV≥动态门槛',s=>!s.autoBetBlocked&&Number(s.bestActiveEv)>=Number(s.dynamicMinEv||0.08)],
+    ['拦截：胜分差低可信',s=>s.autoBetBlocked&&s.marginLowTrust],
+    ['拦截：双边胜分差风险',s=>s.autoBetBlocked&&s.bilateralAutoBetDowngrade],
+    ['拦截：Pinnacle概率源过旧',s=>s.autoBetBlocked&&s.freshnessBlocked]
+  ];
+  const rows=groups.map(g=>{const arr=withGate.filter(g[1]); const hit=arr.filter(x=>x.hit).length; const avgEv=mean(arr.map(x=>x.bestActiveEv).filter(Number.isFinite)); return {name:g[0],n:arr.length,hit,acc:arr.length?hit/arr.length:NaN,avgEv};});
+  const allow=rows.find(r=>r.name==='自动允许'), block=rows.find(r=>r.name==='自动拦截');
+  let advice='样本不足，暂不评价硬门槛有效性。';
+  if(allow&&block&&allow.n>=20&&block.n>=20){
+    if(allow.acc>=block.acc+0.06) advice='自动下注硬门槛方向有效：允许组剧本命中率/解释层高于拦截组，建议保留。';
+    else if(block.acc>allow.acc+0.06) advice='硬门槛可能过严或剧本分类太粗：被拦截组反而更准，建议回查拦截原因，尤其是置信度和数据不足规则。';
+    else advice='允许组与拦截组差异不大：继续保守执行，但暂不强化门槛。';
+  }
+  const summary=rows.slice(0,2).map(r=>`${r.name}${r.n}场，命中率${pct(r.acc)}`).join('；')+'。'+advice;
+  return {rows,advice,summary};
+}
+function renderAutoGateTable(evalObj){
+  if(!evalObj.rows.length){$('gateDecision').innerHTML=evalObj.advice;$('gateTable').innerHTML='';return;}
+  $('gateDecision').innerHTML=`<b>自动下注硬门槛：</b>${evalObj.advice}<br>原则：允许组应比拦截组更准；若拦截组长期更准，说明过度观望或剧本分桶需要重新拆。`;
+  $('gateTable').innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>剧本命中率/解释层</th><th>平均候选EV</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${pct(r.avgEv)}</td><td>${r.n<20?'样本少':(r.acc>=0.58?'表现较好':'需观察')}</td></tr>`).join('')+'</tbody>';
+}
+
+function decisionGroupStats(name, arr){
+  const withProfit = arr.filter(s=>Number.isFinite(s.decisionProfit));
+  const n = arr.length;
+  const betN = withProfit.filter(s=>s.decisionHasBet).length;
+  const avgProfit = withProfit.length ? mean(withProfit.map(s=>s.decisionProfit)) : NaN;
+  const roiDen = withProfit.reduce((sum,s)=>sum+(Number.isFinite(s.decisionStake)?s.decisionStake:0),0);
+  const roi = roiDen>0 ? withProfit.reduce((sum,s)=>sum+(Number.isFinite(s.decisionProfit)?s.decisionProfit:0),0)/roiDen : NaN;
+  const winRate = withProfit.length ? withProfit.filter(s=>s.decisionProfit>0).length/withProfit.length : NaN;
+  const avgEv = mean(arr.map(s=>s.topDecisionEv).filter(Number.isFinite));
+  const avgReliability = mean(arr.map(s=>s.topDecisionReliability).filter(Number.isFinite));
+  return {name,n,betN,avgProfit,roi,winRate,avgEv,avgReliability};
+}
+function evaluateDecisionEngineStats(){
+  const rows = [
+    decisionGroupStats('v13自动候选', samples.filter(s=>s.decisionFinalAction==='自动候选' || s.decisionAutoCount>0)),
+    decisionGroupStats('v13人工复核', samples.filter(s=>s.decisionFinalAction==='人工复核' || s.decisionReviewCount>0)),
+    decisionGroupStats('v13保守剧本组合', samples.filter(s=>s.decisionFinalAction==='保守剧本组合' || s.scriptPortfolioMode==='near_fair_script')),
+    decisionGroupStats('v13观望/无候选', samples.filter(s=>s.decisionFinalAction==='观望' || (!s.decisionAutoCount && !s.decisionReviewCount && s.scriptPortfolioPlannedPct===0))),
+    decisionGroupStats('让分候选优先', samples.filter(s=>s.topDecisionFamily==='spread')),
+    decisionGroupStats('大小分候选优先', samples.filter(s=>s.topDecisionFamily==='total')),
+    decisionGroupStats('胜负候选优先', samples.filter(s=>s.topDecisionFamily==='moneyline')),
+    decisionGroupStats('胜分差候选优先', samples.filter(s=>s.topDecisionFamily==='margin')),
+    decisionGroupStats('可靠度≥72%', samples.filter(s=>Number(s.topDecisionReliability)>=0.72)),
+    decisionGroupStats('可靠度56%-72%', samples.filter(s=>Number(s.topDecisionReliability)>=0.56&&Number(s.topDecisionReliability)<0.72)),
+    decisionGroupStats('可靠度<56%', samples.filter(s=>Number(s.topDecisionReliability)<0.56))
+  ];
+  const auto = rows[0], conservative = rows[2], obs = rows[3];
+  let advice='样本不足，先记录v13决策质量，不调整阈值。';
+  if(auto.n>=30 && Number.isFinite(auto.roi)){
+    if(auto.roi>0.05) advice='自动候选ROI为正且安全边际有效，可继续沿用当前v13.55概率源交易决策门槛。';
+    else if(auto.roi<0) advice='自动候选ROI为负，下一版应检查交易层 EV、胜分差低流动性和参考仓位上限；不得把体彩时效或体彩赔率差异反向写入剧本概率。';
+    else advice='自动候选ROI接近0，说明边际不足，暂不放宽自动下注。';
+  }
+  if(auto.n>=30 && obs.n>=30 && Number.isFinite(auto.roi) && Number.isFinite(obs.roi) && obs.roi>auto.roi){ advice += ' 观望组收益不差于自动候选，说明当前放行条件可能仍不够严格。'; }
+  if(conservative.n>=30 && Number.isFinite(conservative.roi)){ advice += conservative.roi>0 ? ' 无明显错价保守剧本组合ROI为正，可保留低仓位策略。' : ' 无明显错价保守剧本组合ROI为负，应降低无错价仓位或关闭该模式。'; }
+  const summary=`自动候选${auto.n}场，ROI ${pct(auto.roi)}，平均利润${num(auto.avgProfit)}；人工复核${rows[1].n}场，ROI ${pct(rows[1].roi)}；保守剧本组合${conservative.n}场，ROI ${pct(conservative.roi)}；观望${obs.n}场。`;
+  return {rows,advice,summary};
+}
+function renderDecisionEngineStats(evalObj){
+  const box=$('decisionEngineDecision'), table=$('decisionEngineReviewTable'); if(!box||!table)return;
+  box.innerHTML=`<b>v13.57.0 Pinnacle概率源 + 体彩交易层决策复盘：</b>${evalObj.advice}<br>${evalObj.summary}<br>核心原则：看真实决策收益、ROI、安全边际和参考分仓质量；剧本命中率只作为解释层参考，体彩赔率不参与胜率或剧本分类。`;
+  table.innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>有投注样本</th><th>平均利润</th><th>ROI</th><th>盈利率</th><th>平均EV</th><th>平均可靠度</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${r.betN}</td><td>${num(r.avgProfit)}</td><td>${pct(r.roi)}</td><td>${pct(r.winRate)}</td><td>${pct(r.avgEv)}</td><td>${pct(r.avgReliability)}</td><td>${r.n<30?'样本少':(Number.isFinite(r.roi)&&r.roi>0?'表现较好':'需观察交易层表现')}</td></tr>`).join('')+'</tbody>';
+}
+
+
+function evaluateBayesianRiskStats(){
+  const bayesSamples=samples.filter(s=>s.bayesianPosteriorBucket && s.bayesianPosteriorBucket!=='missing');
+  const rows=[
+    groupStats('贝叶斯影子层全部样本', bayesSamples.map(s=>({...s, hit:s.bayesianHit}))),
+    groupStats('旧剧本解释层全部样本', samples),
+    groupStats('贝叶斯与旧剧本分歧样本', bayesSamples.filter(s=>s.bayesianConflictWithScript).map(s=>({...s, hit:s.bayesianHit}))),
+    groupStats('动态λ已启用样本', samples.filter(s=>s.dynamicLambdaGuard)),
+    groupStats('动态λ>基础λ样本', samples.filter(s=>Number(s.dynamicLambdaMultiplier)>1.05)),
+    groupStats('自适应Ridge正则已启用样本', samples.filter(s=>(s.adaptiveRidgeRegularizationGuard||s.ridgeRegularizationGuard) && Number(s.ridgeGamma)>0)),
+    groupStats('Ridge γ≥Trace均值5%样本', samples.filter(s=>Number(s.ridgeGamma)>0 && Number(s.ridgeTraceAvg)>0 && Number(s.ridgeGamma)/Number(s.ridgeTraceAvg)>=0.05)),
+    groupStats('Ridge对角条件数>1e4样本', samples.filter(s=>Number(s.ridgeConditionEstimate)>Number(s.ridgeConditionDangerRatio||10000))),
+    groupStats('Push近零方差硬剔除护栏', samples.filter(s=>s.pushDominatedLegKickoutGuard)),
+    groupStats('Shin主决策禁用护栏', samples.filter(s=>s.shinDevigMainDecisionDisabled)),
+    groupStats('时间衰减未接管主决策', samples.filter(s=>s.timeDecayMainDecisionDisabled)),
+    groupStats('时间衰减Sigmoid软饱和影子层', samples.filter(s=>s.timeDecayShadowLiquidityGate)),
+    groupStats('TC交易摩擦Kelly压仓', samples.filter(s=>s.tcLiquidityKellyPenaltyGuard)),
+    groupStats('软Kelly不再二次压缩budget', samples.filter(s=>s.softKellyBudgetShrinkDisabled)),
+    groupStats('坐标下降内循环禁用全局投影', samples.filter(s=>s.coordinateDescentInnerProjectionDisabled)),
+    groupStats('坐标下降最终预算投影触发', samples.filter(s=>s.coordinateDescentFinalProjectionApplied)),
+    groupStats('整数让分协方差连续近似已标记', samples.filter(s=>s.integerSpreadCovarianceContinuousApproximation)),
+    groupStats('超参数样本外敏感性锁', samples.filter(s=>s.hyperparameterSensitivityGuard)),
+    groupStats('贝叶斯无校准证据risk_only', bayesSamples.filter(s=>s.bayesianUncalibratedEvidenceMode==='risk_only')),
+    groupStats('贝叶斯样本可信度≥30%', bayesSamples.filter(s=>Number(s.bayesianSampleCredibility)>=0.30)),
+    groupStats('贝叶斯后验偏大胜', bayesSamples.filter(s=>s.bayesianPosteriorBucket==='强队大胜').map(s=>({...s, hit:s.bayesianHit}))),
+    groupStats('贝叶斯后验偏小胜', bayesSamples.filter(s=>s.bayesianPosteriorBucket==='强队小胜').map(s=>({...s, hit:s.bayesianHit}))),
+    groupStats('贝叶斯后验偏爆冷/弱队胜', bayesSamples.filter(s=>s.bayesianPosteriorBucket==='爆冷/弱队胜').map(s=>({...s, hit:s.bayesianHit})))
+  ];
+  const avgLambda=mean(samples.map(s=>s.covarianceRiskAversionLambda).filter(Number.isFinite));
+  const avgBaseLambda=mean(samples.map(s=>s.baseRiskAversionLambda).filter(Number.isFinite));
+  const avgMultiplier=mean(samples.map(s=>s.dynamicLambdaMultiplier).filter(Number.isFinite));
+  const avgRidge=mean(samples.map(s=>s.ridgeGamma).filter(Number.isFinite));
+  const avgRidgeTrace=mean(samples.map(s=>s.ridgeTraceAvg).filter(Number.isFinite));
+  const avgBayesCred=mean(samples.map(s=>s.bayesianSampleCredibility).filter(Number.isFinite));
+  const avgCondition=mean(samples.map(s=>s.ridgeConditionEstimate).filter(Number.isFinite));
+  const avgConditionAmp=mean(samples.map(s=>s.ridgeConditionAmplifier).filter(Number.isFinite));
+  const avgTcKelly=mean(samples.map(s=>s.tcLiquidityKellyAvgMultiplier).filter(Number.isFinite));
+  const avgSoftKellyDiagnostic=mean(samples.map(s=>s.softKellyFractionDiagnostic).filter(Number.isFinite));
+  const avgKellyCap=mean(samples.map(s=>s.kellyBudgetCapPct).filter(Number.isFinite));
+  const avgTimeDecayWeight=mean(samples.map(s=>s.timeDecayShadowWeight).filter(Number.isFinite));
+  const bayesAll=rows[0], oldAll=rows[1], diff=rows[2];
+  let advice='样本不足，贝叶斯影子层只记录，不替代主决策。';
+  if(bayesAll.n>=50 && Number.isFinite(bayesAll.acc) && Number.isFinite(oldAll.acc)){
+    if(bayesAll.acc >= oldAll.acc + 0.06) advice='贝叶斯影子层命中率明显高于旧剧本解释层，可考虑在下一版让后验概率参与主决策权重。';
+    else if(bayesAll.acc + 0.04 < oldAll.acc) advice='贝叶斯影子层暂未优于旧剧本，继续影子运行，不要替换主决策。';
+    else advice='贝叶斯影子层与旧剧本接近，继续累计样本，暂不替换。';
+  }
+  const summary=`贝叶斯样本${bayesAll.n}场，影子命中率${pct(bayesAll.acc)}；旧剧本命中率${pct(oldAll.acc)}；分歧样本${diff.n}场，贝叶斯命中率${pct(diff.acc)}；平均λ ${num(avgLambda)}（基础${num(avgBaseLambda)}，倍率${num(avgMultiplier)}），平均Ridge γ ${Number.isFinite(avgRidge)?avgRidge.toFixed(6):'-'}；平均对角条件估计${num(avgCondition)}，条件放大${num(avgConditionAmp)}；TC Kelly摩擦均值${pct(avgTcKelly)}，软Kelly诊断均值${pct(avgSoftKellyDiagnostic)}，Kelly预算硬上限均值${num(avgKellyCap)}%，时间影子权重均值${num(avgTimeDecayWeight)}。`;
+  return {rows, advice, summary, avgLambda, avgBaseLambda, avgMultiplier, avgRidge};
+}
+function renderBayesianRiskStats(evalObj){
+  const box=$('bayesianRiskDecision'), table=$('bayesianRiskTable'); if(!box||!table)return;
+  box.innerHTML=`<b>v13.55贝叶斯/动态风险复盘：</b>${evalObj.advice}<br>${evalObj.summary}<br>原则：贝叶斯层现在是影子后验，不直接替换主决策；动态λ和Ridge已经参与组合优化，用于吸收Pinnacle概率源风险、低可信胜分差和高相关矩阵风险；体彩时效只提示，不进入剧本判断。`;
+  table.innerHTML='<thead><tr><th>分组</th><th>样本数</th><th>命中率/解释层</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${pct(r.acc)}</td><td>${r.n<30?'样本少':(Number.isFinite(r.acc)&&r.acc>=0.55?'表现较好':'需继续观察')}</td></tr>`).join('')+'</tbody>';
+}
+
+function evaluateScriptPortfolioStats(){
+  const groups=[
+    ['全部剧本组合', samples.filter(s=>s.scriptPortfolioPlannedPct>0 || s.scriptPortfolioIsCombo)],
+    ['组合下注样本', samples.filter(s=>s.scriptPortfolioIsCombo)],
+    ['有明显价值锚点组合', samples.filter(s=>s.scriptPortfolioMode==='value_anchor' || s.scriptPortfolioHasValueAnchor)],
+    ['无明显错价保守组合', samples.filter(s=>s.scriptPortfolioMode==='near_fair_script' || (!s.scriptPortfolioHasValueAnchor && s.scriptPortfolioHasNearFairAnchor))],
+    ['强队大胜组合', samples.filter(s=>s.scriptPortfolioType==='strong_big_win')],
+    ['强队小胜组合', samples.filter(s=>s.scriptPortfolioType==='strong_small_win')],
+    ['弱队咬住组合', samples.filter(s=>s.scriptPortfolioType==='weak_cover')],
+    ['爆冷/高风险组合', samples.filter(s=>s.scriptPortfolioType==='upset_risk')],
+    ['无价值锚点/观望组合', samples.filter(s=>s.scriptPortfolioType==='observe' || s.scriptPortfolioPlannedPct===0)]
+  ];
+  const rows=groups.map(([name,arr])=>{
+    const st=decisionGroupStats(name, arr);
+    const avgPct=mean(arr.map(s=>s.scriptPortfolioPlannedPct).filter(Number.isFinite));
+    const comboRate=arr.length?arr.filter(s=>s.scriptPortfolioIsCombo).length/arr.length:NaN;
+    const avgCorr=mean(arr.map(s=>s.portfolioPositiveCorrLoad).filter(Number.isFinite));
+    const avgNetCorr=mean(arr.map(s=>s.portfolioNetCorrLoad).filter(Number.isFinite));
+    const avgUtility=mean(arr.map(s=>s.portfolioUtilityScore).filter(Number.isFinite));
+    const longOnlyRate=arr.length?arr.filter(s=>s.portfolioLongOnlyGuard).length/arr.length:NaN;
+    const coordRate=arr.length?arr.filter(s=>s.portfolioCoordinateDescent).length/arr.length:NaN;
+    const convergeRate=arr.length?arr.filter(s=>s.portfolioCoordinateDescentConverged).length/arr.length:NaN;
+    const exactCovRate=arr.length?arr.filter(s=>s.covarianceExactEventCovarianceGuard).length/arr.length:NaN;
+    const avgIter=mean(arr.map(s=>s.portfolioCoordinateDescentIterations).filter(Number.isFinite));
+    const avgDynamicExactPairs=mean(arr.map(s=>s.portfolioDynamicExactPairs).filter(Number.isFinite));
+    const kellyRate=arr.length?arr.filter(s=>s.portfolioKellyScaled).length/arr.length:NaN;
+    const avgPoisonRejected=mean(arr.map(s=>s.portfolioPoisonRejected).filter(Number.isFinite));
+    const avgLambda=mean(arr.map(s=>s.covarianceRiskAversionLambda).filter(Number.isFinite));
+    const dynamicOverlapRate=arr.length?arr.filter(s=>s.dynamicSpreadMarginOverlapCovariance).length/arr.length:NaN;
+    const alphaZeroRate=arr.length?arr.filter(s=>s.marginAlphaZeroFallbackGuard).length/arr.length:NaN;
+    const softKellyRate=arr.length?arr.filter(s=>s.softKellyScalingGuard).length/arr.length:NaN;
+    const tcPenaltyRate=arr.length?arr.filter(s=>s.tcOverroundVariancePenaltyGuard).length/arr.length:NaN;
+    const hardCapRate=arr.length?arr.filter(s=>s.portfolioHardCapApplied).length/arr.length:NaN;
+    const pushStripRate=arr.length?arr.filter(s=>s.portfolioPushVarianceStripped).length/arr.length:NaN;
+    const singularFallbackRate=arr.length?arr.filter(s=>s.portfolioSingularFallback).length/arr.length:NaN;
+    const avgLowTrustKicked=mean(arr.map(s=>s.portfolioLowTrustKicked).filter(Number.isFinite));
+    return {...st, avgPct, comboRate, avgCorr, avgNetCorr, avgUtility, avgDynamicExactPairs, longOnlyRate, coordRate, convergeRate, exactCovRate, avgIter, kellyRate, avgPoisonRejected, avgLambda, dynamicOverlapRate, alphaZeroRate, softKellyRate, tcPenaltyRate, hardCapRate, pushStripRate, singularFallbackRate, avgLowTrustKicked};
+  });
+  const combo=rows[1];
+  const conservative=rows.find(r=>r.name==='无明显错价保守组合') || {n:0,roi:NaN};
+  let advice='样本不足，先记录剧本组合策略，不调整组合仓位。';
+  if(combo.n>=30 && Number.isFinite(combo.roi)){
+    if(combo.roi>0.05) advice='剧本组合下注ROI为正，说明“价值锚点/保守剧本 + 剧本覆盖”的结构有效，可继续沿用当前组合仓位。';
+    else if(combo.roi<0) advice='剧本组合下注ROI为负，应提高组合EV锚点要求，降低胜分差进攻仓，优先保留让分/受让主仓。';
+    else advice='剧本组合ROI接近0，不建议放宽组合仓位。';
+  }
+  if(conservative.n>=30 && Number.isFinite(conservative.roi)){
+    advice += conservative.roi>0 ? ' 无明显错价保守组合表现为正，可继续保留低仓位。' : ' 无明显错价保守组合为负，应降低基线仓位或关闭无错价组合。';
+  }
+  const summary=`组合下注${combo.n}场，ROI ${pct(combo.roi)}，平均仓位${pct(combo.avgPct/100)}，盈利率${pct(combo.winRate)}，平均正相关负载${pct(combo.avgCorr)}；Long-Only覆盖率${pct(combo.longOnlyRate)}；坐标下降覆盖率${pct(combo.coordRate)}，收敛率${pct(combo.convergeRate)}，精确协方差覆盖率${pct(combo.exactCovRate)}；软Kelly缩放覆盖率${pct(combo.softKellyRate || combo.kellyRate)}；双边独立去水+动态重叠协方差覆盖率${pct(combo.dynamicOverlapRate)}，平均精确动态相关对数${num(combo.avgDynamicExactPairs)}；体彩返还率惩罚覆盖率${pct(combo.tcPenaltyRate)}；奇异回退率${pct(combo.singularFallbackRate)}。`;
+  return {rows,advice,summary};
+}
+function renderScriptPortfolioStats(evalObj){
+  const box=$('scriptPortfolioDecision'), table=$('scriptPortfolioTable'); if(!box||!table)return;
+  box.innerHTML=`<b>剧本组合复盘：</b>${evalObj.advice}<br>${evalObj.summary}<br>原则：Pinnacle 是唯一概率源，剧本只作为组合解释层；体彩只提供交易赔率、EV、回报和风险提示。复盘目标是组合ROI、防全亏能力、相关性负载、Long-Only约束、Push方差剥离、互斥/包含事件协方差、低可信胜分差压仓和奇异矩阵回退是否有效。`;
+  table.innerHTML='<thead><tr><th>组合类型</th><th>样本数</th><th>有投注样本</th><th>平均仓位</th><th>组合率</th><th>正相关负载</th><th>Long-Only</th><th>坐标下降</th><th>收敛率</th><th>精确协方差</th><th>平均迭代</th><th>软Kelly</th><th>动态重叠</th><th>精确动态对数</th><th>TC方差惩罚</th><th>毒药剔除</th><th>λ均值</th><th>Push剥离</th><th>低可信踢出</th><th>奇异回退</th><th>ROI</th><th>盈利率</th><th>判断</th></tr></thead><tbody>'+evalObj.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${r.betN}</td><td>${pct((r.avgPct||0)/100)}</td><td>${pct(r.comboRate)}</td><td>${pct(r.avgCorr)}</td><td>${pct(r.longOnlyRate)}</td><td>${pct(r.coordRate)}</td><td>${pct(r.convergeRate)}</td><td>${pct(r.exactCovRate)}</td><td>${num(r.avgIter)}</td><td>${pct(r.softKellyRate || r.kellyRate)}</td><td>${pct(r.dynamicOverlapRate)}</td><td>${num(r.avgDynamicExactPairs)}</td><td>${pct(r.tcPenaltyRate)}</td><td>${num(r.avgPoisonRejected)}</td><td>${num(r.avgLambda)}</td><td>${pct(r.pushStripRate)}</td><td>${num(r.avgLowTrustKicked)}</td><td>${pct(r.singularFallbackRate)}</td><td>${pct(r.roi)}</td><td>${pct(r.winRate)}</td><td>${r.n<30?'样本少':(Number.isFinite(r.roi)&&r.roi>0?'表现较好':'需观察交易层表现')}</td></tr>`).join('')+'</tbody>';
+}
+function familyDecisionStats(family){
+  return decisionGroupStats(family, samples.filter(s=>s.topDecisionFamily===family && (s.decisionFinalAction==='自动候选'||s.decisionFinalAction==='人工复核'||s.decisionHasBet)));
+}
+function evAdjustmentFromStats(st, family){
+  if(st.n < 30 || !Number.isFinite(st.roi)) return 0;
+  let adj = 0;
+  if(st.roi < -0.12) adj = 0.05;
+  else if(st.roi < -0.03) adj = 0.03;
+  else if(st.roi > 0.10 && st.n >= 80) adj = -0.01;
+  if(family === 'margin' && st.roi < 0) adj += 0.02;
+  return clamp(adj, -0.015, 0.08);
+}
+function reliabilityAdjustmentFromStats(st){
+  if(st.n < 30 || !Number.isFinite(st.roi)) return 0;
+  if(st.roi < -0.12) return -0.08;
+  if(st.roi < -0.03) return -0.05;
+  if(st.roi > 0.10 && st.n >= 80) return 0.02;
+  return 0;
+}
+function suggestStrategyProfile(){
+  const families=['spread','total','moneyline','margin'];
+  const stats=Object.fromEntries(families.map(f=>[f,familyDecisionStats(f)]));
+  const auto=decisionGroupStats('auto', samples.filter(s=>s.decisionFinalAction==='自动候选'||s.decisionAutoCount>0));
+  const profile={
+    version:'v13.57.0_pinnacle_main_axis_110_confidence_strategy_profile_from_reviewer',
+    generatedAt:new Date().toISOString(),
+    sampleSize:samples.length,
+    source:'NBA v13.57.0 Pinnacle主轴110分铺满+同线让分追踪复盘器 v11.57.0',
+    familyEvAdjust:{spread:0,total:0,moneyline:0,margin:0},
+    familyReliabilityAdjust:{spread:0,total:0,moneyline:0,margin:0},
+    autoReliabilityAdjust:0,
+    reviewReliabilityAdjust:0,
+    disabledFamilies:[],
+    familyStakeCapPct:{spread:8, margin:5, total:0, moneyline:0},
+    maxTotalStakePct:{normal:16, withMargin:12, deep:10},
+    scriptComboStakeCapPct:{strong_big_win:14, strong_small_win:12, weak_cover:12, upset_risk:4, observe:0},
+    baselineScriptStakeCapPct:{strong_big_win:8, strong_small_win:8, weak_cover:8, upset_risk:2, observe:0},
+    scriptComboAdjust:{strong_big_win:0, strong_small_win:0, weak_cover:0, upset_risk:0, observe:0},
+    allowNearFairScriptPortfolio:true,
+    nearFairEvFloor:-0.04,
+    baselineReliabilityFloor:0.38,
+    noMispricingStakeMultiplier:0.55,
+    covarianceRiskAversion:0.55,
+    covarianceRiskAversionLambda:3,
+    dynamicLambdaEnabled:true,
+    adaptiveRidgeEnabled:true,
+    covarianceRidgeTraceAlpha:0.08,
+    covarianceRidgeGammaMin:0.00000001,
+    covarianceRidgeGammaMaxRatio:0.35,
+    covarianceRidgeGammaBase:0.0006,
+    covarianceRidgeGammaMax:0.012,
+    bayesianShadowEnabled:true,
+    bayesianEvidencePriorWeight:24,
+    bayesianMinEvidenceSamples:10,
+    bayesianUncalibratedEvidenceMode:'risk_only',
+    bayesianShadowStrength:0,
+    timeDecayShadowLiquidityGate:true,
+    timeDecaySoftCapMinutes:20,
+    timeDecayPeakMinutes:60,
+    timeDecayMaxWeight:1.75,
+    tcLiquidityKellyPenaltyEnabled:true,
+    tcLiquidityKellyMinMultiplier:0.72,
+    tcLiquidityKellyImpliedPenaltyCap:0.18,
+    hyperparameterSensitivityGuard:true,
+    hyperparameterMinBacktestSamples:300,
+    hyperparameterOutOfSampleLock:true,
+    portfolioKellyBudgetHardCapPct:15,
+    softKellyBudgetShrinkDisabled:true,
+    coordinateDescentInnerProjectionDisabled:true,
+    integerSpreadCovarianceContinuousApproximation:true,
+    optimizerMinEvFloor:0.05,
+    optimizerCoordinateDescent:true,
+    coordinateDescentMaxIter:1000,
+    coordinateDescentTolerance:0.00001,
+    coordinateDescentObjectiveTolerance:0.00001,
+    coordinateDescentStallIter:8,
+    maxPortfolioCorrLoad:0.42,
+    minDiversificationCredit:-0.18,
+    covarianceSingularDetEps:0.000001,
+    covariancePseudoVariance:0.00000001,
+    enforceLongOnlyPortfolio:true,
+    stripPushVarianceInCovariance:true,
+    lowTrustMarginKickout:true,
+    hardCapFinalPortfolio:true,
+    dynamicSpreadMarginOverlapCovariance:true,
+    marginAlphaZeroFallbackGuard:true,
+    softKellyScalingGuard:true,
+    tcOverroundVariancePenaltyGuard:true,
+    strategyNotes:['v11.57.0复盘器支持：Pinnacle唯一概率源口径、体彩交易层提示口径、主客胜分差独立Power Devig、双边mode兼容、关键整数Push率、动态λ、Trace-Ridge条件数监控、Shin诊断边界与Push近零方差护栏；v13.57.0同步：H2H/Form降至4分，Pinnacle Win 41 + Spread 41 为主轴，Model降至8，Margin 16，综合置信度真实110分制不做120映射，v13.57.0改为真实可铺满分项路径，同步导出confidenceComponentDetails；让分项复盘sameLineTrackingMode/同线行数/执行线；模型μ执行向Pinnacle中枢Bayesian收缩；体彩时效/体彩胜负盘只复盘交易层EV和提示，不参与胜率、市场倾向、剧本分类、置信度或自动拦截。']
+  };
+  families.forEach(f=>{
+    const st=stats[f];
+    profile.familyEvAdjust[f]=evAdjustmentFromStats(st,f);
+    profile.familyReliabilityAdjust[f]=reliabilityAdjustmentFromStats(st);
+    if(st.n>=50 && Number.isFinite(st.roi) && st.roi < -0.18){ profile.disabledFamilies.push(f); profile.strategyNotes.push(`${f}样本${st.n}场ROI ${pct(st.roi)}，临时禁用自动候选。`); }
+    else if(st.n>=30 && Number.isFinite(st.roi) && st.roi < 0){ profile.strategyNotes.push(`${f}样本${st.n}场ROI ${pct(st.roi)}，提高EV门槛${pct(profile.familyEvAdjust[f])}并降低可靠度。`); }
+    else if(st.n>=80 && Number.isFinite(st.roi) && st.roi > 0.10){ profile.strategyNotes.push(`${f}样本${st.n}场ROI ${pct(st.roi)}，允许小幅放宽但仍保守。`); }
+    else profile.strategyNotes.push(`${f}样本${st.n}场，暂不做强调整。`);
+  });
+  if(auto.n>=30 && Number.isFinite(auto.roi) && auto.roi<0){ profile.autoReliabilityAdjust=0.04; profile.maxTotalStakePct.normal=12; profile.maxTotalStakePct.withMargin=8; profile.maxTotalStakePct.deep=6; profile.strategyNotes.push(`自动候选整体ROI ${pct(auto.roi)}，提高自动门槛并降低总仓位上限。`); }
+  if((stats.margin.n>=30 && Number.isFinite(stats.margin.roi) && stats.margin.roi<0) || profile.disabledFamilies.includes('margin')){ profile.familyStakeCapPct.margin=2; profile.maxTotalStakePct.withMargin=Math.min(profile.maxTotalStakePct.withMargin,8); profile.strategyNotes.push('胜分差表现不佳：胜分差只允许极小仓位或禁用自动。'); }
+  const comboTypes=['strong_big_win','strong_small_win','weak_cover','upset_risk'];
+  comboTypes.forEach(t=>{
+    const st=decisionGroupStats(t, samples.filter(s=>s.scriptPortfolioType===t && (s.scriptPortfolioPlannedPct>0 || s.decisionHasBet)));
+    if(st.n>=30 && Number.isFinite(st.roi) && st.roi<0){
+      profile.scriptComboAdjust[t]=0.03;
+      profile.scriptComboStakeCapPct[t]=Math.max(2, Number(profile.scriptComboStakeCapPct[t]||0)-3);
+      profile.strategyNotes.push(`${t}组合样本${st.n}场ROI ${pct(st.roi)}，提高组合安全边际并降低仓位。`);
+    } else if(st.n>=80 && Number.isFinite(st.roi) && st.roi>0.10){
+      profile.scriptComboAdjust[t]=-0.01;
+      profile.strategyNotes.push(`${t}组合样本${st.n}场ROI ${pct(st.roi)}，可小幅放宽组合安全边际。`);
+    }
+  });
+
+  const conservative=decisionGroupStats('near_fair_script', samples.filter(s=>s.scriptPortfolioMode==='near_fair_script' || (!s.scriptPortfolioHasValueAnchor && s.scriptPortfolioHasNearFairAnchor && s.scriptPortfolioPlannedPct>0)));
+  if(conservative.n>=30 && Number.isFinite(conservative.roi) && conservative.roi<0){
+    profile.noMispricingStakeMultiplier=0.30;
+    profile.nearFairEvFloor=Math.max(profile.nearFairEvFloor, -0.01);
+    profile.strategyNotes.push(`无明显错价保守组合样本${conservative.n}场ROI ${pct(conservative.roi)}，降低无错价仓位并提高EV底线。`);
+  } else if(conservative.n>=80 && Number.isFinite(conservative.roi) && conservative.roi>0.08){
+    profile.noMispricingStakeMultiplier=0.65;
+    profile.strategyNotes.push(`无明显错价保守组合样本${conservative.n}场ROI ${pct(conservative.roi)}，可保留并小幅提高仓位系数。`);
+  }
+
+  const comboGuardSamples=samples.filter(s=>s.scriptPortfolioPlannedPct>0 || s.scriptPortfolioIsCombo);
+  const singularRate=comboGuardSamples.length?comboGuardSamples.filter(s=>s.portfolioSingularFallback).length/comboGuardSamples.length:NaN;
+  const hardCapMissRate=comboGuardSamples.length?comboGuardSamples.filter(s=>!s.portfolioHardCapApplied).length/comboGuardSamples.length:NaN;
+  const avgLowTrustKickedProfile=mean(comboGuardSamples.map(s=>s.portfolioLowTrustKicked).filter(Number.isFinite));
+  const comboCorr=decisionGroupStats('combo_corr', samples.filter(s=>s.scriptPortfolioPlannedPct>0 || s.scriptPortfolioIsCombo));
+  const avgComboCorr=mean(samples.filter(s=>s.scriptPortfolioPlannedPct>0 || s.scriptPortfolioIsCombo).map(s=>s.portfolioPositiveCorrLoad).filter(Number.isFinite));
+  if((comboCorr.n>=30 && Number.isFinite(comboCorr.roi) && comboCorr.roi<0) || (Number.isFinite(avgComboCorr) && avgComboCorr>0.46)){
+    profile.covarianceRiskAversion=0.70; profile.covarianceRiskAversionLambda=4.5;
+    profile.maxPortfolioCorrLoad=0.34;
+    profile.strategyNotes.push(`组合相关性或ROI表现偏差：平均正相关负载${pct(avgComboCorr)}，收紧协方差优化器。`);
+  } else if(comboCorr.n>=80 && Number.isFinite(comboCorr.roi) && comboCorr.roi>0.08 && Number.isFinite(avgComboCorr) && avgComboCorr<0.32){
+    profile.covarianceRiskAversion=0.48; profile.covarianceRiskAversionLambda=2.5;
+    profile.maxPortfolioCorrLoad=0.48;
+    profile.strategyNotes.push(`组合ROI为正且相关负载可控，允许协方差优化器小幅放宽。`);
+  }
+  if(Number.isFinite(singularRate) && singularRate>0.08){ profile.covarianceRiskAversion=Math.max(profile.covarianceRiskAversion,0.72); profile.covarianceRiskAversionLambda=Math.max(Number(profile.covarianceRiskAversionLambda)||3,5); profile.maxPortfolioCorrLoad=Math.min(profile.maxPortfolioCorrLoad,0.32); profile.strategyNotes.push(`协方差奇异回退率${pct(singularRate)}偏高，收紧组合相关性并继续使用启发式回退。`); }
+  if(Number.isFinite(hardCapMissRate) && hardCapMissRate>0){ profile.maxTotalStakePct.normal=Math.min(profile.maxTotalStakePct.normal,12); profile.maxTotalStakePct.withMargin=Math.min(profile.maxTotalStakePct.withMargin,8); profile.strategyNotes.push(`发现${pct(hardCapMissRate)}组合未报告硬上限校验，降低总仓位上限。`); }
+  if(Number.isFinite(avgLowTrustKickedProfile) && avgLowTrustKickedProfile>0.2){ profile.familyStakeCapPct.margin=Math.min(profile.familyStakeCapPct.margin,3); profile.strategyNotes.push(`低可信胜分差平均踢出${num(avgLowTrustKickedProfile)}项，胜分差继续低仓位。`); }
+  const avgDynamicLambda=mean(samples.map(s=>s.covarianceRiskAversionLambda).filter(Number.isFinite));
+  const avgRidgeGamma=mean(samples.map(s=>s.ridgeGamma).filter(Number.isFinite));
+  const ridgeRate=samples.length?samples.filter(s=>s.ridgeRegularizationGuard && Number(s.ridgeGamma)>0).length/samples.length:NaN;
+  if(Number.isFinite(avgDynamicLambda) && avgDynamicLambda>4.8){ profile.covarianceRidgeGammaBase=Math.max(profile.covarianceRidgeGammaBase,0.0010); profile.strategyNotes.push(`动态λ均值${num(avgDynamicLambda)}偏高，建议保留Ridge正则并略提高γ基础值。`); }
+  if(Number.isFinite(ridgeRate) && ridgeRate>0.7 && Number.isFinite(avgRidgeGamma)){ profile.strategyNotes.push(`Ridge正则覆盖率${pct(ridgeRate)}，平均γ=${avgRidgeGamma.toFixed(6)}，说明组合矩阵相关性较强，暂不关闭正则。`); }
+  if(samples.length<50){ profile.strategyNotes.unshift('样本少于50场：此参数文件只建议观察，不建议导入实盘主工具。'); }
+  else if(samples.length<100){ profile.strategyNotes.unshift('样本50-99场：可导入做保守收紧，不建议放宽任何门槛。'); profile.familyEvAdjust.spread=Math.max(profile.familyEvAdjust.spread,0); profile.familyEvAdjust.total=Math.max(profile.familyEvAdjust.total,0); profile.familyEvAdjust.moneyline=Math.max(profile.familyEvAdjust.moneyline,0); profile.familyEvAdjust.margin=Math.max(profile.familyEvAdjust.margin,0); }
+  else profile.strategyNotes.unshift('样本达到100场：可作为策略参数建议，但仍应先小样本跟踪。');
+  return {profile, stats, auto};
+}
+function renderStrategyProfileAdvice(obj){
+  currentSuggestedStrategyProfile=obj?.profile||null;
+  const box=$('strategyProfileDecision'), table=$('strategyProfileTable'); if(!box||!table)return;
+  if(!obj || !obj.profile){ box.innerHTML='策略参数不足。'; table.innerHTML=''; return; }
+  const p=obj.profile;
+  box.innerHTML=`<b>策略进化建议：</b>已生成可导入主工具的策略参数。样本${p.sampleSize}场。<br>${p.strategyNotes.slice(0,4).join('<br>')}<br><b>注意：</b>这不是预测胜率模型；它只学习哪些下注/观望条件长期表现更好。`;
+  const families=['spread','total','moneyline','margin'];
+  table.innerHTML='<thead><tr><th>玩法</th><th>样本数</th><th>ROI</th><th>平均EV</th><th>平均可靠度</th><th>EV门槛调整</th><th>可靠度调整</th><th>是否禁用</th></tr></thead><tbody>'+families.map(f=>{const st=obj.stats[f];return `<tr><td>${f}</td><td>${st.n}</td><td>${pct(st.roi)}</td><td>${pct(st.avgEv)}</td><td>${pct(st.avgReliability)}</td><td>${pct(p.familyEvAdjust[f])}</td><td>${pct(p.familyReliabilityAdjust[f])}</td><td class="${p.disabledFamilies.includes(f)?'bad':'ok'}">${p.disabledFamilies.includes(f)?'是':'否'}</td></tr>`;}).join('')+'</tbody>';
+}
+function exportSuggestedStrategyProfile(){
+  if(!currentSuggestedStrategyProfile){ alert('请先导入JSON并点击开始复盘分析。'); return; }
+  const blob=new Blob([JSON.stringify(currentSuggestedStrategyProfile,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob); const a=document.createElement('a');
+  a.href=url; a.download=`basketball_strategy_profile_${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function evaluateV6Specific(){
+  const deepSmall=samples.filter(s=>Math.abs(s.pinSpreadLine)>=13&&s.predBucket==='强队小胜');
+  const normalSmall=samples.filter(s=>Math.abs(s.pinSpreadLine)<13&&s.predBucket==='强队小胜');
+  const mlSamples=samples.filter(s=>(s.strongWinSource||'').includes('胜负盘'));
+  const nonMlSamples=samples.filter(s=>!(s.strongWinSource||'').includes('胜负盘'));
+  const twentyOne=samples.filter(s=>s.actual21Plus&&Number.isFinite(s.split21));
+  const actual21to25Rate=twentyOne.length?twentyOne.filter(s=>s.actual21to25).length/twentyOne.length:NaN;
+  const avgPred21to25=twentyOne.length?mean(twentyOne.map(s=>s.split21)):NaN;
+  const splitError=Number.isFinite(actual21to25Rate)&&Number.isFinite(avgPred21to25)?actual21to25Rate-avgPred21to25:NaN;
+  let splitAdvice='21+实际样本不足，暂不调整动态拆分规则';
+  if(twentyOne.length>=30){
+    if(Math.abs(splitError)<=0.08)splitAdvice='动态21+拆分与样本接近，暂不修改';
+    else if(splitError>0)splitAdvice='实际21-25比例高于模型，说明26+分配偏多，可提高21-25拆分比例';
+    else splitAdvice='实际21-25比例低于模型，说明26+分配偏少，可降低21-25拆分比例';
+  }
+  const deepStats=groupStats('深盘口小胜',deepSmall), normalStats=groupStats('普通盘口小胜',normalSmall), mlStats=groupStats('胜负盘来源',mlSamples), nonMlStats=groupStats('非胜负盘来源',nonMlSamples);
+
+  // v11.55：补齐展示层统计对象，避免 analyze()->evaluateV6Specific() 引用未定义变量。
+  const ratioSoftStats = groupStats('v12.24双比值软饱和', samples.filter(s => s.ratioSoftSaturationScoring));
+  const boundarySmoothStats = groupStats('v12.24 10分桶边界平滑', samples.filter(s => s.smoothTenPointBoundaryWeight));
+  const smoothSmallStats = groupStats('v12.24小胜概率平滑', samples.filter(s => s.smallWinProbSmoothScoring));
+  const marketEvidenceStats = groupStats('v12.24市场相对正态证据', samples.filter(s => s.marketVsNormalEvidenceGuard));
+  const marketBigExcessStats = groupStats('市场偏大胜', samples.filter(s => Number.isFinite(s.marketBigExcess) && s.marketBigExcess > 0));
+  const marketSmallExcessStats = groupStats('市场偏小胜', samples.filter(s => Number.isFinite(s.marketSmallExcess) && s.marketSmallExcess > 0));
+  const mappingOnlyStats = groupStats('关键分仅映射', samples.filter(s => s.keyNumberMappingOnlyGuard));
+  const powerUnifiedStats = groupStats('Power Devig统一', samples.filter(s => s.marginPowerDevigUnified));
+  let smallAdvice='小胜深盘口样本不足，暂不调整柔性降级规则';
+  if(deepStats.n>=20&&normalStats.n>=20){ smallAdvice = deepStats.acc + 0.08 < normalStats.acc ? '深盘口小胜命中率明显偏低，建议继续限制其最高置信度' : '深盘口小胜未显著更差，当前柔性降级足够，不建议硬禁止'; }
+  let sourceAdvice='强队胜率来源样本不足，暂不判断备用估算质量';
+  if(mlStats.n>=20&&nonMlStats.n>=20){ sourceAdvice = nonMlStats.acc + 0.08 < mlStats.acc ? '非胜负盘来源命中率明显偏低，建议强制要求填写Pinnacle胜负盘' : '非胜负盘备用估算暂未明显拖累命中率，但仍建议优先填胜负盘'; }
+  const deepBlockStats=groupStats('大盘口自动拦截',samples.filter(s=>s.deepSpreadBlocked));
+  const nonDeepBlockStats=groupStats('非大盘口自动拦截',samples.filter(s=>!s.deepSpreadBlocked));
+  const brierVals=samples.map(s=>s.brierScore).filter(Number.isFinite);
+  const brierAvg=mean(brierVals);
+  const lowTrustStats=groupStats('胜分差低可信组',samples.filter(s=>s.marginLowTrust));
+  const normalTrustStats=groupStats('胜分差非低可信组',samples.filter(s=>!s.marginLowTrust));
+  const normalWeightedMapStats=groupStats('正态桶内加权映射',samples.filter(s=>String(s.mappingMode||'').includes('normal_weighted')));
+  const equalMapStats=groupStats('等长映射旧模式',samples.filter(s=>String(s.mappingMode||'').includes('equal_overlap')));
+  const sumWarnStats=groupStats('胜分差合计异常提示',samples.filter(s=>!!s.marginMarketSumWarning));
+  const noSumWarnStats=groupStats('胜分差合计正常',samples.filter(s=>!s.marginMarketSumWarning&&Number.isFinite(s.marginMarketSumImplied)));
+  const invalidTimeStats=groupStats('存在无效时间戳',samples.filter(s=>(s.invalidTimeRows||0)>0));
+  const validTimeStats=groupStats('无无效时间戳',samples.filter(s=>(s.invalidTimeRows||0)===0));
+  let lowTrustAdvice='胜分差低可信样本不足，继续记录。';
+  if(lowTrustStats.n>=20&&normalTrustStats.n>=20){ lowTrustAdvice=lowTrustStats.acc+0.06<normalTrustStats.acc?'胜分差低可信拦截方向有效：该组命中率更低':'低可信组未明显更差，需检查阈值是否过严，但仍建议不自动下注'; }
+  let mappingAdvice='正态桶内映射样本不足，继续记录。';
+  if(normalWeightedMapStats.n>=20&&equalMapStats.n>=20){ mappingAdvice=normalWeightedMapStats.acc>=equalMapStats.acc?'正态桶内加权映射暂优于旧等长映射':'正态桶内加权映射未优于旧等长映射，需回查胜分差桶偏差'; }
+  let sumWarnAdvice='胜分差合计异常样本不足，继续记录。';
+  if(sumWarnStats.n>=20&&noSumWarnStats.n>=20){ sumWarnAdvice=sumWarnStats.acc+0.06<noSumWarnStats.acc?'胜分差合计异常提示有效，该组命中率更低':'合计异常组未明显更差，但仍应低可信处理'; }
+  let timeAdvice='无效时间戳样本不足，继续记录。';
+  if(invalidTimeStats.n>=10&&validTimeStats.n>=20){ timeAdvice=invalidTimeStats.acc+0.06<validTimeStats.acc?'无效时间戳会拖累趋势判断，v12.6/12.7排除策略有效':'无效时间戳组未明显更差，但排除仍能避免最新赔率污染'; }
+  let deepBlockAdvice='大盘口拦截样本不足，暂不判断是否过严';
+  if(deepBlockStats.n>=20&&nonDeepBlockStats.n>=20){ deepBlockAdvice = deepBlockStats.acc + 0.08 < nonDeepBlockStats.acc ? '大盘口拦截方向有效：该组剧本命中率/解释层更低' : '大盘口拦截可能过严：该组并未明显更差，需回查EV实际收益'; }
+
+  const ratioClear=s=>Number.isFinite(Number(s.grayWeightedScore)) ? Math.abs(Number(s.grayWeightedScore))>=0.60 : (()=>{const j=Number(s.bigOverSmallRatio), c=Number(s.bigOverSmallCondRatio); return Number.isFinite(j)&&Number.isFinite(c)&&((j>=1.35&&c>=1.25)||(j<=0.75&&c<=0.80));})();
+  const ratioSingle=s=>{
+    if(Number.isFinite(Number(s.grayWeightedScore))) return Math.abs(Number(s.grayWeightedScore))>=0.35 && Math.abs(Number(s.grayWeightedScore))<0.60;
+    const j=Number(s.bigOverSmallRatio), c=Number(s.bigOverSmallCondRatio);
+    if(!Number.isFinite(j)||!Number.isFinite(c))return false;
+    const jClear=j>=1.35||j<=0.75, cClear=c>=1.25||c<=0.80;
+    return jClear!==cClear;
+  };
+  const clearStats=groupStats('双比值加权明确',samples.filter(ratioClear));
+  const ambiguousStats=groupStats('双比值加权灰区/观望',samples.filter(s=>s.isAmbiguous));
+  const singleStats=groupStats('加权接近明确但未过线',samples.filter(ratioSingle));
+  let ratioAdvice='双比值加权样本不足，先继续记录。';
+  if(clearStats.n>=20&&ambiguousStats.n>=20){
+    ratioAdvice=clearStats.acc>=ambiguousStats.acc+0.06?'双比值加权明确组明显更准，v12.5灰区评分方向有效':'双比值加权明确组没有明显更准，需检查0.60阈值是否过严或胜分差映射是否失真';
+  }
+  const deepStructural=samples.filter(s=>Math.abs(s.pinSpreadLine)>=Number(s.deepSpreadStructuralLine||8));
+  const deepNoCover=deepStructural.filter(s=>Number(s.strongCoverProb)<0.52);
+  const deepCover=deepStructural.filter(s=>Number(s.strongCoverProb)>=0.52);
+  const deepNoCoverStats=groupStats('深盘口且让分盘不支持',deepNoCover);
+  const deepCoverStats=groupStats('深盘口且让分盘支持',deepCover);
+  let deepStructuralAdvice='深盘口结构样本不足，暂不判断8分结构线是否过严。';
+  if(deepNoCoverStats.n>=20&&deepCoverStats.n>=20){
+    deepStructuralAdvice=deepNoCoverStats.acc+0.06<deepCoverStats.acc?'深盘口必须有让分盘正面证据的规则有效':'深盘口无让分支持组未明显更差，后续可考虑放宽或改为降置信';
+  }
+  const qualityBad=groupStats('结构化比分存在质量问题',samples.filter(s=>(s.h2hQualityFlagCount||0)>0||(s.h2hDuplicates||0)>0||(s.h2hInvalid||0)>0));
+  const qualityGood=groupStats('结构化比分无质量问题',samples.filter(s=>(s.structuredScoreRows||0)>0&&(s.h2hQualityFlagCount||0)===0&&(s.h2hDuplicates||0)===0&&(s.h2hInvalid||0)===0));
+  let qualityAdvice='结构化比分质量样本不足，继续记录。';
+  if(qualityBad.n>=20&&qualityGood.n>=20){ qualityAdvice=qualityBad.acc+0.06<qualityGood.acc?'数据质量过滤有效，异常/重复行组命中率更低':'质量问题组未明显更差，但仍建议过滤，避免录入错误污染长期样本'; }
+
+  const logitShockStats=groupStats('v12.25 Logit基础盘冲击字段',samples.filter(s=>s.logitShockGuard));
+  const weakTeamTotalStats=groupStats('v12.25弱队隐含低得分字段',samples.filter(s=>s.weakTeamTotalGuard));
+  const bayesBlendStats=groupStats('v12.25胜分差贝叶斯融合字段',samples.filter(s=>s.marginBayesianBlendGuard));
+  const densityTailStats=groupStats('v12.25 21+密度梯度尾部映射字段',samples.filter(s=>s.densityGradientTailMappingGuard));
+  const dynamicBlendStats=groupStats('v12.26动态胜分差质量融合字段',samples.filter(s=>s.marginDynamicBlendGuard));
+  const bilateralSevenStats=groupStats('v12.26双边7桶slice修复字段',samples.filter(s=>s.bilateralSevenBucketSliceFixed));
+  const strictModelStats=groupStats('v12.24模型有限值硬支撑',samples.filter(s=>s.strictModelFiniteGuard));
+  const parabolicSmallStats=groupStats('v12.24小胜抛物线得分',samples.filter(s=>s.smallWinProbParabolicScoring));
+  const dynamicFuzzyStats=groupStats('v12.24动态胜率模糊区',samples.filter(s=>s.dynamicFuzzyWinZoneGuard));
+  const marginShockStats=groupStats('v12.24胜分差相对冲击',samples.filter(s=>s.marginShockDetected));
+  const deepSmallGateStats=groupStats('v12.24深盘小胜硬观望',samples.filter(s=>s.deepSmallWeakCoverGateBlocked));
+  const directionalHardStats=groupStats('v12.24方向冲突硬拦截',samples.filter(s=>s.directionalConflictHardBlock||s.consistencyGateMode==='directional_hard_block'));
+  let v1223Advice='v12.24新增硬风控样本不足，先确认字段导出和拦截方向。';
+  if((marginShockStats.n+deepSmallGateStats.n+directionalHardStats.n)>=30){
+    v1223Advice='v12.24新增硬风控已有一定样本：重点比较被冲击/深盘小胜/方向冲突组是否低于普通样本，若没有更差再考虑放宽。';
+  }
+
+  const advice=[v1223Advice,ratioAdvice,lowTrustAdvice,mappingAdvice,sumWarnAdvice,timeAdvice,deepStructuralAdvice,qualityAdvice,splitAdvice,sourceAdvice,deepBlockAdvice].join('；');
+  const summary=`双比值明确${clearStats.n}场命中${pct(clearStats.acc)}，灰区${ambiguousStats.n}场命中${pct(ambiguousStats.acc)}；正态映射${normalWeightedMapStats.n}场命中${pct(normalWeightedMapStats.acc)}；合计异常${sumWarnStats.n}场命中${pct(sumWarnStats.acc)}；低可信组${lowTrustStats.n}场命中${pct(lowTrustStats.acc)}，非低可信${normalTrustStats.n}场命中${pct(normalTrustStats.acc)}；Brier均值${num(brierAvg)}。`;
+  return {advice,summary,rows:[
+    {name:'双比值同向明确 vs 灰区',n:clearStats.n,metric1:'明确组命中率',value1:pct(clearStats.acc),metric2:'灰区命中率',value2:pct(ambiguousStats.acc),judge:ratioAdvice},
+    {name:'加权接近明确但未过线',n:singleStats.n,metric1:'命中率',value1:pct(singleStats.acc),metric2:'说明',value2:'0.35≤|score|<0.60',judge:singleStats.n>=20?'继续灰区观察':'样本少，只记录'},
+    {name:'胜分差低可信拦截',n:lowTrustStats.n+normalTrustStats.n,metric1:'低可信组命中率',value1:pct(lowTrustStats.acc),metric2:'非低可信命中率',value2:pct(normalTrustStats.acc),judge:lowTrustAdvice},
+    {name:'深盘口结构证据',n:deepCoverStats.n+deepNoCoverStats.n,metric1:'有让分支持命中率',value1:pct(deepCoverStats.acc),metric2:'无让分支持命中率',value2:pct(deepNoCoverStats.acc),judge:deepStructuralAdvice},
+    {name:'结构化比分数据质量',n:qualityBad.n+qualityGood.n,metric1:'无质量问题命中率',value1:pct(qualityGood.acc),metric2:'有质量问题命中率',value2:pct(qualityBad.acc),judge:qualityAdvice},
+    {name:'正态桶内加权映射',n:normalWeightedMapStats.n+equalMapStats.n,metric1:'正态映射命中率',value1:pct(normalWeightedMapStats.acc),metric2:'旧等长映射命中率',value2:pct(equalMapStats.acc),judge:mappingAdvice},
+    {name:'胜分差合计异常',n:sumWarnStats.n+noSumWarnStats.n,metric1:'异常组命中率',value1:pct(sumWarnStats.acc),metric2:'正常组命中率',value2:pct(noSumWarnStats.acc),judge:sumWarnAdvice},
+    {name:'历史赔率时间戳质量',n:invalidTimeStats.n+validTimeStats.n,metric1:'无效时间戳组命中率',value1:pct(invalidTimeStats.acc),metric2:'有效时间戳组命中率',value2:pct(validTimeStats.acc),judge:timeAdvice},
+    {name:'21+动态拆分',n:twentyOne.length,metric1:'实际21-25比例',value1:pct(actual21to25Rate),metric2:'模型21-25比例',value2:pct(avgPred21to25),judge:splitAdvice},
+    {name:'胜负盘强队胜率来源',n:mlStats.n,metric1:'胜负盘来源命中率',value1:pct(mlStats.acc),metric2:'备用估算命中率',value2:pct(nonMlStats.acc),judge:sourceAdvice},
+    {name:'大盘口低可信拦截',n:deepBlockStats.n,metric1:'拦截组命中率',value1:pct(deepBlockStats.acc),metric2:'非拦截组命中率',value2:pct(nonDeepBlockStats.acc),judge:deepBlockAdvice},
+    {name:'v12.26 动态质量融合/双边7桶',n:logitShockStats.n+weakTeamTotalStats.n+bayesBlendStats.n+densityTailStats.n+dynamicBlendStats.n+bilateralSevenStats.n,metric1:'Logit/弱TT/融合/尾映/动态/7桶',value1:`${logitShockStats.n}/${weakTeamTotalStats.n}/${bayesBlendStats.n}/${densityTailStats.n}/${dynamicBlendStats.n}/${bilateralSevenStats.n}`,metric2:'融合α 小/中/长尾均值',value2:`${pct(mean(samples.map(s=>s.scriptBlendAlphaSmall).filter(Number.isFinite)))} / ${pct(mean(samples.map(s=>s.scriptBlendAlphaMid).filter(Number.isFinite)))} / ${pct(mean(samples.map(s=>s.scriptBlendAlphaHuge).filter(Number.isFinite)))}`,judge:'确认v12.26已导出：胜分差质量差时动态降低Pinnacle胜分差权重；基础盘SHOCK用Logit测度；弱队隐含低得分削弱大胜；21+不再固定60/40；双边Pinnacle七桶slice已修复'},
+    {name:'v12.24连续评分字段',n:ratioSoftStats.n+boundarySmoothStats.n+smoothSmallStats.n,metric1:'软饱和/边界平滑/小胜平滑',value1:`${ratioSoftStats.n}/${boundarySmoothStats.n}/${smoothSmallStats.n}`,metric2:'桶边界平均权重',value2:pct(mean(samples.map(s=>s.bucketBoundaryWeight).filter(Number.isFinite))),judge:'确认v12.24已导出：双比值突破阈值后继续软增益，10分桶边界高斯平滑，小胜胜率甜点区连续衰减'},
+    {name:'v12.24市场相对正态证据',n:marketEvidenceStats.n,metric1:'偏大胜/偏小胜样本',value1:`${marketBigExcessStats.n}/${marketSmallExcessStats.n}`,metric2:'平均偏离',value2:`大${pct(mean(samples.map(s=>s.marketBigExcess).filter(Number.isFinite)))} / 小${pct(mean(samples.map(s=>s.marketSmallExcess).filter(Number.isFinite)))}`,judge:'确认v12.24已导出：不再把让分盘口生成的正态模型当作自我证明，只用胜分差市场相对理论分布的显著偏离作为独立证据'},
+    {name:'v12.24映射与去水防污染',n:mappingOnlyStats.n+powerUnifiedStats.n,metric1:'关键分仅映射/Power统一',value1:`${mappingOnlyStats.n}/${powerUnifiedStats.n}`,metric2:'贝叶斯剧本桶来源',value2:String(samples.filter(s=>String(s.scriptBucketSource).includes('bayesian_blended')).length),judge:'关键分权重只用于体彩桶内拆分；v12.26剧本大类和EV概率已做Pinnacle胜分差/正态模型动态质量贝叶斯融合，胜分差多选项统一Power Devig'},
+    {name:'v12.24冲击/深盘/方向硬风控',n:marginShockStats.n+deepSmallGateStats.n+directionalHardStats.n,metric1:'胜分差冲击/深盘小胜',value1:`${marginShockStats.n}/${deepSmallGateStats.n}`,metric2:'方向冲突硬拦截',value2:String(directionalHardStats.n),judge:v1223Advice},
+    {name:'v12.21审核精度风控标记',n:samples.filter(s=>s.powerDevigTwoWay||s.h2hMinSupportRows>=10||s.tailModelGuarded).length,metric1:'Power Devig两项盘样本',value1:String(samples.filter(s=>s.powerDevigTwoWay).length),metric2:'H2H门槛≥10样本',value2:String(samples.filter(s=>s.h2hMinSupportRows>=10).length),judge:'用于确认v12.21已接受审核中的核心精度风控修复；厚尾禁用样本：'+String(samples.filter(s=>s.tailModelGuarded).length)},
+    {name:'v12.21中深盘口/校正风险标记',n:samples.filter(s=>s.middleDeepSpread||s.lineCorrectionUnquantifiable).length,metric1:'8-12中深盘口样本',value1:String(samples.filter(s=>s.middleDeepSpread).length),metric2:'盘口差校正不可量化样本',value2:String(samples.filter(s=>s.lineCorrectionUnquantifiable).length),judge:'用于复盘盘口差校正和中深盘口降级是否减少伪EV'},
+    {name:'v12.21分支/输出防护标记',n:samples.filter(s=>s.latestStateMutualExclusive||s.outputHtmlEscaped).length,metric1:'互斥分支样本',value1:String(samples.filter(s=>s.latestStateMutualExclusive).length),metric2:'输出转义样本',value2:String(samples.filter(s=>s.outputHtmlEscaped).length),judge:'工程防护标记，用于确认导出文件来自v12.8及以后版本'},
+    {name:'v12.21双边/时效字段',n:samples.filter(s=>s.bilateralEnabled||s.freshnessStatus!=='missing').length,metric1:'双边启用样本',value1:String(samples.filter(s=>s.bilateralEnabled).length),metric2:'时效/提示字段样本',value2:String(samples.filter(s=>s.freshnessStatus!=='missing').length),judge:'用于确认主工具已同步导出时效字段；v13.57.0后体彩时效只提示，不作为拦截字段'},
+    {name:'v12.21主客胜分差桶模式',n:samples.filter(s=>s.directionalMarginInputMode||s.strongMarginDerivedFromTeamSide).length,metric1:'主客录入样本',value1:String(samples.filter(s=>s.directionalMarginInputMode).length),metric2:'自动强弱映射样本',value2:String(samples.filter(s=>s.strongMarginDerivedFromTeamSide).length),judge:'用于确认Pinnacle胜分差为主/客7桶、体彩胜分差为主/客6桶；Pinnacle七桶样本：'+String(samples.filter(s=>s.pinnacleMarginBucketsMode==='home_away_7_buckets').length)+'；体彩六桶样本：'+String(samples.filter(s=>s.lotteryMarginBucketsMode==='home_away_6_buckets').length)},
+    {name:'v12.21枚举/表单方向/推盘防护',n:samples.filter(s=>s.scriptEnumDispatchMode||s.structuredFormUnmatchedRowsExcluded||s.integerSpreadPushRefundGuard).length,metric1:'枚举派发样本',value1:String(samples.filter(s=>s.scriptEnumDispatchMode&&s.scriptIncludesDispatchDisabled).length),metric2:'近况方向防护样本',value2:String(samples.filter(s=>s.structuredFormUnmatchedRowsExcluded).length),judge:'用于确认N1/N2/N5/N6/N7修复；置信明细样本：'+String(samples.filter(s=>s.confidenceBreakdownVisible).length)+'；meta版本化样本：'+String(samples.filter(s=>s.metaStorageVersioned).length)+'；球队名无法匹配被排除次数：'+String(samples.reduce((a,s)=>a+(Number(s.formTeamMatchErrors)||0),0))},
+    {name:'v12.21剧本严谨性专项',n:samples.filter(s=>s.strictModelValidationMode||s.microTrendSmoothingMode||s.spreadTenPointBucketGuard).length,metric1:'模型硬阈值/趋势防抖样本',value1:String(samples.filter(s=>s.strictModelValidationMode&&s.microTrendSmoothingMode).length),metric2:'9.5~10.5桶错位降权样本',value2:String(samples.filter(s=>s.spreadTenPointBucketGuard).length),judge:'用于确认第三轮审核修复：模型验证阈值1.05、lastTwoSlope防抖、H2H大胜均值门槛10.5、弱队低胜率信号放宽。H2H门槛样本：'+String(samples.filter(s=>Number(s.h2hBigAvgThreshold)>=10.5).length)+'；弱队信号放宽样本：'+String(samples.filter(s=>s.weakSignalLowWinRelaxed).length)},
+    {name:'v12.21微观概率与相关仓位专项',n:samples.filter(s=>s.keyNumberMarginWeighting||s.dynamicTotalSigmaMode||s.correlatedKellyExposureGuard).length,metric1:'动态σ/关键分样本',value1:String(samples.filter(s=>s.dynamicTotalSigmaMode&&s.keyNumberMarginWeighting).length),metric2:'相关Kelly敞口样本',value2:String(samples.filter(s=>s.correlatedKellyExposureGuard).length),judge:'用于确认第四轮审核修复：总分σ随盘口缩放，胜分差桶内映射加入2/3/5/7关键分权重；v12.24起关键分只影响体彩桶内拆分，不污染剧本大类概率，强队让分胜与强队胜分差不再按独立Kelly叠加。'},
+    {name:'v12.21 Push退款/垃圾时间σ专项',n:samples.filter(s=>s.integerSpreadPushEvAdjusted||s.blowoutVarianceSigmaGuard).length,metric1:'Push EV修正样本',value1:String(samples.filter(s=>s.integerSpreadPushEvAdjusted).length)+'；平均Push概率 '+pct(mean(samples.map(s=>s.spreadPushProbability).filter(Number.isFinite))),metric2:'垃圾时间σ样本',value2:String(samples.filter(s=>s.sigmaAdjustedForBlowout).length)+'；κ='+num(mean(samples.map(s=>s.blowoutSigmaKappa).filter(Number.isFinite))),judge:'用于确认v12.21修复：整数让分不再二元估值，退款概率单独剥离；|μ|>10时扩张σ以模拟深盘口垃圾时间方差。'},
+    {name:'三桶概率Brier Score',n:brierVals.length,metric1:'平均Brier',value1:num(brierAvg),metric2:'说明',value2:'越低越好',judge:brierVals.length>=50?'可观察概率校准':'样本少，只记录'}
+  ]};
+}
+function renderV6Table(v7Eval){
+  $('v7Decision').innerHTML=`<b>v12兼容专项复盘：</b>${v7Eval.advice}`;
+  $('v7Table').innerHTML='<thead><tr><th>项目</th><th>样本数</th><th>指标1</th><th>数值1</th><th>指标2</th><th>数值2</th><th>判断</th></tr></thead><tbody>'+v7Eval.rows.map(r=>`<tr><td>${r.name}</td><td>${r.n}</td><td>${r.metric1}</td><td>${r.value1}</td><td>${r.metric2}</td><td>${r.value2}</td><td>${r.judge}</td></tr>`).join('')+'</tbody>';
+}
+function renderSampleTable(){
+  $('sampleTable').innerHTML='<thead><tr><th>#</th><th>文件</th><th>比赛</th><th>市场倾向(分差口径)</th><th>竞争Top/GAP</th><th>V2置信度</th><th>市场倾向分差</th><th>最终剧本</th><th>剧本分差解释</th><th>分差区间命中</th><th>下注建议</th><th>观望原因</th><th>grayWeightedScore</th><th>旧赛前剧本</th><th>置信度/分项</th><th>硬门槛</th><th>交锋/近况表</th><th>一致性可视化</th><th>双比值/加权分</th><th>胜分差可信</th><th>数据质量</th><th>实际类型</th><th>倾向命中</th><th>剧本命中</th><th>Pinnacle μ</th><th>本地模型μ</th><th>使用μ</th><th>收缩α/偏离</th><th>实际强队分差</th><th>当前误差</th><th>σ</th><th>盘口权重</th><th>Brier</th><th>胜率来源</th><th>胜分差市场</th><th>双边雷达</th><th>概率源/体彩提示</th></tr></thead><tbody>'+samples.map(s=>`<tr><td>${s.i}</td><td>${s.file}</td><td>${s.away} vs ${s.home}</td><td>${s.marketLeanLabel||'-'}${s.marketLeanMarginShort?'｜'+s.marketLeanMarginShort:''}${s.marketLeanReason?'｜'+s.marketLeanReason:''}</td><td>${labelFromScriptCode(s.scriptCompetitionTopCode)} ${num(s.scriptCompetitionTopScore)}｜gap ${num(s.scriptCompetitionScoreGap)}｜${s.scriptCompetitionFormed?'成型':'未成型'}${s.scriptCompetitionHardConflicts?.length?'｜冲突'+s.scriptCompetitionHardConflicts.length:''}</td><td>原始${num(s.confidenceRawEvidenceScoreV2)} / 最终${num(s.confidenceFinalScoreV2)} / 罚${num(s.riskPenaltyV2)}</td><td>${s.marketLeanMarginText||'-'}</td><td>${s.finalScriptLabel||s.predBucket}</td><td>${s.scriptMarginText||'-'}</td><td class="${s.scriptMarginHit?'ok':'bad'}">${s.scriptMarginRange?(s.scriptMarginHit?'是':'否'):'-'}</td><td>${s.betAdvice||s.decisionFinalAction||'-'}${s.betAdviceReasons?.length?'：'+s.betAdviceReasons.slice(0,2).join('；'):''}</td><td>${s.observeGroup||'-'}${s.observeReason?'｜'+s.observeReason:''}</td><td>${num(s.marketLeanScore)}</td><td>${s.predBucket}</td><td>${s.conf}${s.confidenceComponentWeights?`｜W${s.confidenceComponentWeights.win}/${s.confidenceComponentWeights.spread}/${s.confidenceComponentWeights.margin}/${s.confidenceComponentWeights.model}/${s.confidenceComponentWeights.h2h}`:""}${s.sameLineTrackingMode?`｜同线${Number.isFinite(s.spreadSameLineRows)?s.spreadSameLineRows:"-"}行`:""}</td><td class="${s.autoBetBlocked?'warn':'ok'}">${s.autoBetBlocked?'拦截':'允许'}${s.autoGateReasons?.length?'：'+s.autoGateReasons.slice(0,2).join('；'):''}</td><td>${s.h2hTableRows||0}/${s.formTableRows||0}</td><td>${s.consistency?`${s.consistency.support}/${s.consistency.oppose}${s.visualConflict?' 视觉冲突':''}`:'-'}</td><td>联合${num(s.bigOverSmallRatio)} / 条件${num(s.bigOverSmallCondRatio)} / 分${num(s.grayWeightedScore)}${s.isAmbiguous?' 灰区':''}</td><td class="${s.marginLowTrust?'warn':'ok'}">${s.marginLowTrust?'低可信':'正常'}${s.mappingMode?'｜'+s.mappingMode:''}${Number.isFinite(s.impliedWeakTeamTotal)?'｜弱TT '+num(s.impliedWeakTeamTotal):''}</td><td>异常${s.h2hQualityFlagCount||0} / 匹配错${s.formTeamMatchErrors||0} / 重复${s.h2hDuplicates||0} / 无效时${s.invalidTimeRows||0}</td><td>${s.actualBucket}</td><td class="${s.marketLeanHit?'ok':'bad'}">${s.marketLeanCode==='neutral'?'-':(s.marketLeanHit?'是':'否')}</td><td class="${s.hit?'ok':'bad'}">${s.hit?'是':'否'}</td><td>${num(s.muPin)}</td><td>${num(s.muModel)}</td><td>${num(s.mu)}</td><td>${num(s.modelBayesianShrinkAlpha)} / ${num(s.modelDivergenceAfterShrink)}</td><td>${num(s.actual)}</td><td>${num(s.err)}</td><td>${num(s.sigma)}</td><td>${pct(s.lineConfidenceWeight)}</td><td>${num(s.brierScore)}</td><td>${s.strongWinSource||'-'}</td><td>${s.marginMarketMode||'-'}${Number.isFinite(s.marginMarketSumImplied)?'｜合计'+pct(s.marginMarketSumImplied):''}${s.marginMarketSumWarning?'｜合计异常':''}</td><td>${s.bilateralEnabled?`风险${s.upsetRiskLevel}｜弱小爆${s.weakSmallUpsetSignal?'是':'否'}｜胶着${s.bothSideSmallMarginCluster?'是':'否'}｜调${num(s.bilateralConfidenceAdjustment)}`:'-'}</td><td>Pinnacle:${s.freshnessStatus||'-'}｜平台差${Number.isFinite(s.platformTimeGapMinutes)?num(s.platformTimeGapMinutes)+'分':'-'}｜体彩仅提示</td></tr>`).join('')+'</tbody>';
+}
+$('analyzeBtn').onclick=async()=>{await loadFiles();analyze();};
+$('clearBtn').onclick=()=>{$('files').value='';samples=[];currentSuggestedStrategyProfile=null;['decision','summary','params','muTable','sigmaTable','scriptTable','sampleTable','confidenceDecision','scriptCompetitionDecision','scriptCompetitionReviewTable','scriptConfidenceV2Decision','scriptConfidenceV2ReviewTable','consistencyDecision','consistencyTable','gateDecision','gateTable','v7Decision','v7Table','smallSampleDecision','smallModelTable','bootstrapDecision','bootstrapTable','zDecision','zTable','bilateralDecision','bilateralTable','freshnessDecision','freshnessTable','lotteryMoneylineDecision','lotteryMoneylineTable','strategyProfileDecision','strategyProfileTable','decisionEngineDecision','decisionEngineReviewTable','scriptPortfolioDecision','scriptPortfolioTable','bayesianRiskDecision','bayesianRiskTable'].forEach(id=>{const el=$(id); if(el) el.innerHTML='';});$('decision').innerHTML='已清空。';};
+</script>
+</body>
+</html>
